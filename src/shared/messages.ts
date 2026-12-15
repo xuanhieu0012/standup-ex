@@ -15,6 +15,7 @@
  */
 
 import { z } from 'zod';
+import { SpeakerIntervalSchema, type SpeakerInterval } from './timeline';
 import { TranscriptSegmentSchema, type TranscriptSegment } from './transcript';
 
 /** What the service worker knows about the active tab of a browser window. */
@@ -46,7 +47,12 @@ export interface RequestMap {
     response: ActiveMeetTab;
   };
   'capture/start': {
-    payload: { tabId: number };
+    payload: {
+      tabId: number;
+      /** "audio" also records the tab (and optionally your mic). */
+      mode: CaptureMode;
+      includeMic: boolean;
+    };
     response: { sessionId: string };
   };
   'capture/stop': {
@@ -58,11 +64,22 @@ export interface RequestMap {
       sessionId: string;
       captionsDetected: boolean;
       segments: TranscriptSegment[];
+      /** Who Meet marked as speaking, and when. */
+      activity: SpeakerInterval[];
+      /** Everyone seen in the call so far (not you). */
+      participants: string[];
     };
     /** `active: false` tells the captions script to stop. */
     response: { active: boolean };
   };
+  /** The offscreen recorder lost its stream (e.g. the tab closed). */
+  'recorder/ended': {
+    payload: { recordingId: string; error: string | null };
+    response: { ok: true };
+  };
 }
+
+export type CaptureMode = 'captions' | 'audio';
 
 export type RequestType = keyof RequestMap;
 export type RequestPayload<T extends RequestType> = RequestMap[T]['payload'];
@@ -94,19 +111,27 @@ export const requestSources: Record<RequestType, RequestSource> = {
   'capture/start': 'extension-page',
   'capture/stop': 'extension-page',
   'captions/update': 'meet-tab',
+  'recorder/ended': 'extension-page',
 };
 
 const requestPayloadSchemas: {
   [K in RequestType]: z.ZodType<RequestPayload<K>>;
 } = {
   'meet/get-active-tab': z.object({ windowId: z.number().int() }),
-  'capture/start': z.object({ tabId: z.number().int() }),
+  'capture/start': z.object({
+    tabId: z.number().int(),
+    mode: z.enum(['captions', 'audio']),
+    includeMic: z.boolean(),
+  }),
   'capture/stop': z.object({}).strict(),
   'captions/update': z.object({
     sessionId: z.string(),
     captionsDetected: z.boolean(),
     segments: z.array(TranscriptSegmentSchema).max(500),
+    activity: z.array(SpeakerIntervalSchema).max(2000),
+    participants: z.array(z.string().max(100)).max(200),
   }),
+  'recorder/ended': z.object({ recordingId: z.string(), error: z.string().nullable() }),
 };
 
 // ---------------------------------------------------------------------------
@@ -147,6 +172,45 @@ const ContentCommandSchema = z.object({
   type: z.enum(['start', 'stop']),
   sessionId: z.string(),
 });
+
+// ---------------------------------------------------------------------------
+// Offscreen commands (service worker -> offscreen recorder)
+// ---------------------------------------------------------------------------
+
+export type OffscreenCommand =
+  | {
+      channel: 'offscreen-command';
+      type: 'recorder/start';
+      recordingId: string;
+      /** From chrome.tabCapture.getMediaStreamId, for the Meet tab. */
+      streamId: string;
+      includeMic: boolean;
+    }
+  | { channel: 'offscreen-command'; type: 'recorder/stop'; recordingId: string };
+
+export type OffscreenReply =
+  | { ok: true; startedAt: number; micIncluded: boolean; micError: string | null }
+  | { ok: true; stoppedAt: number }
+  | { ok: false; error: string };
+
+const OffscreenCommandSchema = z.discriminatedUnion('type', [
+  z.object({
+    channel: z.literal('offscreen-command'),
+    type: z.literal('recorder/start'),
+    recordingId: z.string(),
+    streamId: z.string(),
+    includeMic: z.boolean(),
+  }),
+  z.object({
+    channel: z.literal('offscreen-command'),
+    type: z.literal('recorder/stop'),
+    recordingId: z.string(),
+  }),
+]);
+
+export function isOffscreenCommand(message: unknown): message is OffscreenCommand {
+  return OffscreenCommandSchema.safeParse(message).success;
+}
 
 // ---------------------------------------------------------------------------
 // Constructors and guards

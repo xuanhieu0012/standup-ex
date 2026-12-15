@@ -1,3 +1,4 @@
+import { AudioPanel } from './AudioPanel';
 import { CapturePanel } from './CapturePanel';
 import { MeetStatus } from './MeetStatus';
 import { NotesPanel } from './NotesPanel';
@@ -25,10 +26,13 @@ export function App() {
         activeTab={meetTab.status === 'ready' ? meetTab.activeTab : null}
         session={session.value}
       />
-      <TranscriptPanel session={session.value} />
+      {session.value?.mode === 'audio' && (
+        <AudioPanel session={session.value} settings={settings.value} />
+      )}
+      <TranscriptPanel session={session.value} userName={settings.value.userName} />
       <NotesPanel session={session.value} settings={settings.value} />
       <SettingsPanel
-        key={`${settings.value.apiKey}\u0000${settings.value.userName}`}
+        key={settings.value.userName}
         settings={settings.value}
       />
     </main>

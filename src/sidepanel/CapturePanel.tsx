@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { ActiveMeetTab } from '@/shared/messages';
+import { browser } from 'wxt/browser';
+import type { ActiveMeetTab, CaptureMode } from '@/shared/messages';
 import type { CaptureSession } from '@/shared/session';
 import { errorMessage, formatDuration } from './format';
 import { sendRequest } from './messaging';
+import { useMicPermission } from './useMicPermission';
 
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
@@ -26,6 +28,10 @@ export function CapturePanel({
   session: CaptureSession | null;
 }) {
   const [busy, setBusy] = useState(false);
+  // Off by default: audio mode records only when chosen for this capture.
+  const [mode, setMode] = useState<CaptureMode>('captions');
+  const [includeMic, setIncludeMic] = useState(true);
+  const mic = useMicPermission();
   const [error, setError] = useState<string | null>(null);
   const capturing = session?.status === 'capturing';
   const now = useNow(capturing);
@@ -44,7 +50,8 @@ export function CapturePanel({
 
   const callTab = activeTab?.kind === 'meet-call' ? activeTab : null;
   const hasPrevious =
-    session !== null && (session.segments.length > 0 || session.notes !== null);
+    session !== null && (session.segments.length > 0 || session.audio !== null);
+  const recording = capturing && session.audio?.status === 'recording';
 
   return (
     <section className="card" aria-labelledby="capture-heading">
@@ -60,16 +67,34 @@ export function CapturePanel({
 
       {capturing ? (
         <>
-          {session.captionsDetected === false && (
+          {recording && (
+            <p className="muted">
+              Recording the meeting audio
+              {session.audio?.micIncluded ? ' and your microphone' : ''}. It is
+              transcribed on this device when you stop.
+            </p>
+          )}
+          {session.audio?.error && (
+            <p className="callout callout--warn" role="status">
+              {session.audio.error}
+            </p>
+          )}
+          {session.captionsDetected === false && session.mode === 'captions' && (
             <p className="callout callout--warn" role="status">
               Captions are off in Meet. Turn them on with the CC button (or
               press <kbd>c</kbd>) so Standup AI can read them.
             </p>
           )}
+          {session.captionsDetected === false && session.mode === 'audio' && (
+            <p className="muted">
+              Tip: turning on captions in Meet (<kbd>c</kbd>) helps put the
+              right names on what people said.
+            </p>
+          )}
           {session.captionsDetected === null && (
             <p className="muted">Connecting to the Meet tab…</p>
           )}
-          {session.captionsDetected === true && (
+          {session.captionsDetected === true && session.mode === 'captions' && (
             <p className="muted">
               Reading live captions in meeting <code>{session.meetingCode}</code>.
               {' '}
@@ -84,17 +109,79 @@ export function CapturePanel({
               disabled={busy}
               onClick={() => void run(() => sendRequest('capture/stop', {}))}
             >
-              Stop capture
+              {recording ? 'Stop recording' : 'Stop capture'}
             </button>
           </div>
         </>
       ) : (
         <>
-          <p className="muted">
-            Standup AI reads Google Meet’s live captions in the Meet tab. Nothing
-            leaves your browser until you click “Generate notes”. Let your team
-            know you’re taking notes.
-          </p>
+          <fieldset className="mode">
+            <legend className="muted">Transcript from</legend>
+            <label>
+              <input
+                type="radio"
+                name="mode"
+                checked={mode === 'captions'}
+                onChange={() => {
+                  setMode('captions');
+                }}
+              />{' '}
+              Meet captions <span className="muted">(live, needs captions on)</span>
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="mode"
+                checked={mode === 'audio'}
+                onChange={() => {
+                  setMode('audio');
+                }}
+              />{' '}
+              Audio recording <span className="muted">(transcribed on this device after Stop)</span>
+            </label>
+          </fieldset>
+          {mode === 'captions' ? (
+            <p className="muted">
+              Standup AI reads Google Meet’s live captions in the Meet tab and
+              sorts them into notes as people speak. Everything stays in your
+              browser.
+            </p>
+          ) : (
+            <>
+              <p className="muted">
+                Records the Meet tab’s audio, then runs Whisper on this device
+                to transcribe it. Names come from Meet’s speaker highlight and
+                captions; you can fix any it isn’t sure about. Chrome shows
+                that the tab is being recorded.
+              </p>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={includeMic}
+                  onChange={(e) => {
+                    setIncludeMic(e.target.checked);
+                  }}
+                />{' '}
+                Record my microphone too (your own update)
+              </label>
+              {includeMic && mic !== 'granted' && (
+                <p className="callout callout--warn">
+                  {mic === 'denied'
+                    ? 'Chrome blocks the microphone for Standup AI.'
+                    : 'Standup AI needs your OK to use the microphone.'}{' '}
+                  <button
+                    type="button"
+                    className="button--small"
+                    onClick={() => {
+                      void browser.tabs.create({ url: browser.runtime.getURL('/microphone.html') });
+                    }}
+                  >
+                    Allow microphone
+                  </button>
+                </p>
+              )}
+            </>
+          )}
           {hasPrevious && callTab && (
             <p className="muted">Starting replaces the current transcript and notes.</p>
           )}
@@ -106,10 +193,16 @@ export function CapturePanel({
               title={callTab ? undefined : 'Switch to a Google Meet call first'}
               onClick={() => {
                 if (!callTab) return;
-                void run(() => sendRequest('capture/start', { tabId: callTab.tabId }));
+                void run(() =>
+                  sendRequest('capture/start', {
+                    tabId: callTab.tabId,
+                    mode,
+                    includeMic: mode === 'audio' && includeMic,
+                  }),
+                );
               }}
             >
-              Start capture
+              {mode === 'audio' ? 'Start recording' : 'Start capture'}
             </button>
           </div>
         </>

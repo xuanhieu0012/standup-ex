@@ -1,32 +1,21 @@
-import { z } from 'zod';
+/** Standup notes for one person, sorted from what they said. */
+export interface MemberUpdate {
+  name: string;
+  yesterday: string[];
+  today: string[];
+  blockers: string[];
+  /** Things they said with no Yesterday/Today/Blocker cue. */
+  unsorted: string[];
+}
 
-export const MemberUpdateSchema = z.object({
-  name: z.string().describe('Team member name as spoken or shown in captions'),
-  yesterday: z
-    .array(z.string())
-    .describe('What they did since the last standup. Empty if not mentioned.'),
-  today: z
-    .array(z.string())
-    .describe('What they plan to do today. Empty if not mentioned.'),
-  blockers: z
-    .array(z.string())
-    .describe('Blockers or help needed. Empty if none mentioned.'),
-});
-
-export const StandupNotesSchema = z.object({
-  members: z.array(MemberUpdateSchema),
-  other_notes: z
-    .array(z.string())
-    .describe(
-      'Decisions, announcements or follow-ups not tied to one member. Empty if none.',
-    ),
-});
-
-export type MemberUpdate = z.infer<typeof MemberUpdateSchema>;
-export type StandupNotes = z.infer<typeof StandupNotesSchema>;
+export interface StandupNotes {
+  members: MemberUpdate[];
+}
 
 function bulletList(items: readonly string[]): string {
-  return items.length === 0 ? '- (nothing mentioned)' : items.map((i) => `- ${i}`).join('\n');
+  return items.length === 0
+    ? '- (nothing mentioned)'
+    : items.map((i) => `- ${i}`).join('\n');
 }
 
 /** Formats notes as Markdown for pasting into Slack, docs or tickets. */
@@ -41,9 +30,40 @@ export function notesToMarkdown(notes: StandupNotes, title: string): string {
     if (member.blockers.length > 0) {
       parts.push(`**Blockers**\n${bulletList(member.blockers)}`);
     }
+    if (member.unsorted.length > 0) {
+      parts.push(`**Unsorted**\n${bulletList(member.unsorted)}`);
+    }
   }
-  if (notes.other_notes.length > 0) {
-    parts.push(`## Other notes\n${bulletList(notes.other_notes)}`);
-  }
+  if (notes.members.length === 0) parts.push('(No standup updates found.)');
   return parts.join('\n\n');
+}
+
+export const REWRITE_INSTRUCTIONS = `Rewrite these daily standup notes as clean, concise Markdown: one section per person with Yesterday, Today and Blockers bullet points.
+
+The notes were sorted automatically, by keywords, from Google Meet's live captions. So:
+- fix caption mistakes and remove filler words;
+- move any item that is in the wrong section, and place the "Unsorted" items where they belong (or drop them if they are just chatter);
+- keep ticket numbers, names and technical terms;
+- don't add anything that isn't in the notes or the transcript.
+
+The full transcript is included below the notes for reference.`;
+
+/**
+ * Builds the text the user pastes into ChatGPT, Claude or another assistant
+ * to rewrite the notes. Nothing is sent anywhere by the extension.
+ */
+export function buildRewritePrompt(
+  notes: StandupNotes,
+  title: string,
+  transcript: string,
+): string {
+  return [
+    REWRITE_INSTRUCTIONS,
+    '',
+    '--- NOTES ---',
+    notesToMarkdown(notes, title),
+    '',
+    '--- TRANSCRIPT ---',
+    transcript,
+  ].join('\n');
 }

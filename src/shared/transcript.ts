@@ -4,8 +4,10 @@ export const TranscriptSegmentSchema = z.object({
   id: z.string(),
   speaker: z.string(),
   text: z.string(),
-  /** Epoch ms when the caption first appeared. */
+  /** Epoch ms when the caption first appeared (or the first word was said). */
   startedAt: z.number(),
+  /** Audio mode: the speaker name is a guess that should be checked. */
+  uncertain: z.boolean().optional(),
 });
 export type TranscriptSegment = z.infer<typeof TranscriptSegmentSchema>;
 

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Allow microphone · Standup AI</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 4rem auto; padding: 0 1rem; color: #1f2328; }
+      h1 { font-size: 1.3rem; }
+      button { font: inherit; padding: 0.5rem 1rem; border-radius: 6px; border: 1px solid #1a73e8; background: #1a73e8; color: #fff; cursor: pointer; }
+      .ok { color: #137333; }
+      .error { color: #b3261e; }
+    </style>
+  </head>
+  <body>
+    <h1>Let Standup AI record your microphone</h1>
+    <p>
+      In audio mode, Standup AI records your microphone separately from the
+      meeting, so your own updates are always under your name. Chrome asks
+      once; the recording stays on this device.
+    </p>
+    <p><button id="allow" type="button">Allow microphone</button></p>
+    <p id="status" role="status"></p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -16,7 +16,7 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0",
+    "@huggingface/transformers": "^4.3.2",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "zod": "^4.6.7"

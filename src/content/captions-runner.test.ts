@@ -23,15 +23,20 @@ describe('CaptionsRunner', () => {
     runner.start('s1');
     await vi.advanceTimersByTimeAsync(0);
     // First (forced) flush: no captions on screen yet.
-    expect(send).toHaveBeenLastCalledWith({ sessionId: 's1', captionsDetected: false, segments: [] });
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: 's1', captionsDetected: false, segments: [] }),
+    );
 
     document.body.innerHTML = CAPTIONS('Yesterday I shipped it');
     await vi.advanceTimersByTimeAsync(1500);
-    expect(send).toHaveBeenLastCalledWith({
-      sessionId: 's1',
-      captionsDetected: true,
-      segments: [{ id: 's1-0', speaker: 'Ana', text: 'Yesterday I shipped it', startedAt: 1000 }],
-    });
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 's1',
+        captionsDetected: true,
+        segments: [{ id: 's1-0', speaker: 'Ana', text: 'Yesterday I shipped it', startedAt: 1000 }],
+        participants: ['Ana'],
+      }),
+    );
 
     send.mockResolvedValue({ active: false });
     const text = document.querySelector('.bh44bd');
@@ -56,5 +61,29 @@ describe('CaptionsRunner', () => {
       }),
     );
     runner.stop();
+  });
+
+  it('records who Meet highlights as speaking, with times', async () => {
+    let now = 0;
+    const send = vi.fn<SendUpdate>().mockResolvedValue({ active: true });
+    const runner = new CaptionsRunner(document, send, () => now);
+    document.body.innerHTML = `
+      <div data-participant-id="1"><span class="zWGUib">Ben</span><div class="kssMZb"></div></div>
+      <div data-participant-id="2"><span class="zWGUib">Sam</span></div>
+      <div data-participant-id="3"><span data-self-name="You">You</span><div class="kssMZb"></div></div>`;
+
+    runner.start('s1');
+    for (let i = 0; i < 4; i += 1) {
+      now += 250;
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    runner.stop();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const calls = send.mock.calls.map(([payload]) => payload);
+    const activity = calls.flatMap((payload) => payload.activity);
+    expect(activity.every((interval) => interval.speaker === 'Ben')).toBe(true);
+    expect(Math.max(...activity.map((interval) => interval.end))).toBeGreaterThanOrEqual(1000);
+    expect(calls.at(-1)?.participants).toEqual(['Ben', 'Sam']);
   });
 });
