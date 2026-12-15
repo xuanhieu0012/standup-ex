@@ -1,17 +1,18 @@
 {
   "name": "standup-ai",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "manifest.json description",
+  "description": "Turns Google Meet standups into Yesterday/Today notes per team member.",
   "type": "module",
   "scripts": {
     "dev": "wxt",
-    "dev:firefox": "wxt -b firefox",
     "build": "wxt build",
-    "build:firefox": "wxt build -b firefox",
     "zip": "wxt zip",
-    "zip:firefox": "wxt zip -b firefox",
-    "compile": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run lint && npm test",
     "postinstall": "wxt prepare"
   },
   "dependencies": {
@@ -19,10 +20,19 @@
     "react-dom": "^19.2.4"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "@vitest/coverage-v8": "^5.1.2",
     "@wxt-dev/module-react": "^1.1.5",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "happy-dom": "^21.0.4",
     "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2",
     "web-ext": "^10.5.0",
     "wxt": "^0.21.3"
   }
