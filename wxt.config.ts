@@ -3,6 +3,9 @@ import { defineConfig } from 'wxt';
 // See https://wxt.dev/api/config.html
 export default defineConfig({
   srcDir: 'src',
+  // A visible folder (not the default hidden ".output"), so it's easy to
+  // find in "Load unpacked": dist/chrome-mv3.
+  outDir: 'dist',
   modules: ['@wxt-dev/module-react'],
   manifest: {
     name: 'Standup AI',

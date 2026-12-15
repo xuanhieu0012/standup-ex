@@ -88,7 +88,8 @@ downloaded. Only the latest one is kept, in IndexedDB on this device.
 
 1. `npm install && npm run build`
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load
-   unpacked** and choose `.output/chrome-mv3`.
+   unpacked** and choose the `dist/chrome-mv3` folder (the build prints its
+   full path).
 3. Pin Standup AI and click its icon. Under **Settings**, enter your name.
    Meet labels your own captions "You", and your name replaces it in the notes.
 
@@ -176,7 +177,7 @@ Whisper can run as WebAssembly; scripts still load only from the extension.
 
 ```sh
 npm run dev        # dev build with hot reload, opens a Chrome instance
-npm run build      # production build -> .output/chrome-mv3
+npm run build      # production build -> dist/chrome-mv3 (prints the full path)
 npm run check      # typecheck (strict) + ESLint (strictTypeChecked) + Vitest
 ```
 

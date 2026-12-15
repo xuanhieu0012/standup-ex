@@ -6,14 +6,15 @@
   "type": "module",
   "scripts": {
     "dev": "wxt",
-    "build": "wxt build",
+    "build": "wxt build && node scripts/where.mjs",
     "zip": "wxt zip",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run lint && npm test",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "where": "node scripts/where.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
