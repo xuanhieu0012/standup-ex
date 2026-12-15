@@ -16,8 +16,6 @@ function newManualSession(text: string): CaptureSession {
     stoppedAt: startedAt,
     captionsDetected: null,
     segments: parseEditableText(text, startedAt, id),
-    notes: null,
-    notesGeneratedAt: null,
   };
 }
 
@@ -42,8 +40,6 @@ export function TranscriptPanel({ session }: { session: CaptureSession | null })
         await updateSession((s) => ({
           ...s,
           segments: parseEditableText(draft, s.startedAt, `${s.id}-edit-${String(Date.now())}`),
-          notes: null,
-          notesGeneratedAt: null,
         }));
       } else {
         await saveSession(newManualSession(draft));
@@ -97,9 +93,6 @@ export function TranscriptPanel({ session }: { session: CaptureSession | null })
               Cancel
             </button>
           </div>
-          {session?.notes && (
-            <p className="muted">Saving clears the notes generated from the old transcript.</p>
-          )}
         </>
       ) : session && session.segments.length > 0 ? (
         <ol className="transcript" ref={listRef}>

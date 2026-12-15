@@ -54,8 +54,6 @@ export class CaptureController {
         stoppedAt: null,
         captionsDetected: null,
         segments: [],
-        notes: null,
-        notesGeneratedAt: null,
       };
 
       try {

@@ -3,10 +3,9 @@
 Chrome extension (Manifest V3, WXT, React, TypeScript) that turns a Google
 Meet standup into **Yesterday / Today / Blockers notes for each team member**.
 
-![Side panel with captured transcript and generated notes](docs/sidepanel.png)
+![Side panel with captured transcript and sorted notes](docs/sidepanel.png)
 
-*(Screenshot from the end-to-end test: a simulated Meet call and a stubbed
-Claude reply.)*
+*(Screenshot from the end-to-end test, with a simulated Meet call.)*
 
 ## How it works
 
@@ -14,40 +13,64 @@ Claude reply.)*
    press <kbd>c</kbd>).
 2. Click the Standup AI toolbar icon. The side panel opens and detects the call.
 3. **Start capture.** Standup AI reads Meet's live captions, including who
-   said what, and builds a transcript in the side panel.
+   said what. As people talk, **Standup notes** fill in by themselves: one
+   card per person with Yesterday, Today and Blockers.
 4. **Stop capture** when the standup ends. Fix the transcript if needed
    (**Edit**), or skip capturing and **paste a transcript** instead.
-5. **Generate notes.** The transcript goes to the Claude API (your own key) and
-   comes back as notes per person. **Copy Markdown** to paste into Slack, a doc
-   or a ticket.
+5. Use the notes as they are (**Copy Markdown**), or polish the wording in an
+   AI chat you already use. **Open in ChatGPT** or **Open in Claude** opens a
+   new chat with a rewrite prompt, the notes and the transcript already
+   filled in. **Copy prompt** copies the same text for any other assistant.
+
+No AI runs inside the extension, and it needs no API key or account.
+
+### How the notes are sorted
+
+Captions tell us who said what, so grouping by person is exact. Each
+person's words are split into sentences, and also at cue words inside
+run-on captions ("…bug 42 today I'll do billing"). Each piece goes to:
+
+- **Blockers** for "blocked", "stuck", "waiting on", "need help". "No
+  blockers" and "nothing blocking me" are dropped.
+- **Yesterday** for "yesterday", "last week", "since last standup", or
+  "I finished / fixed / worked on / merged…".
+- **Today** for "today", "this morning", "tomorrow", or "I'll / I'm going
+  to / I plan to…".
+
+A piece without a cue continues the previous section ("Yesterday I did X.
+Added Y." puts both under Yesterday). Anything said before any cue goes to
+**Unsorted**. People who said only a few words ("Thanks all") get no card.
+Filler such as "um" and leading "so / and / okay" is removed.
+
+Items stay in each person's own words, caption mistakes included. That is
+what the "Open in ChatGPT / Claude" step is for, if you want it.
 
 ### Why captions instead of recording audio
 
-The Claude API does not accept audio, so a recording would need a separate
-speech-to-text service, plus speaker identification to tell people apart.
-Meet's captions already provide both: the text, and the speaker's name. So
-the extension records no audio and needs no tab-capture permission.
+Meet's captions already provide both the text and the speaker's name. A
+recording would need a speech-to-text service plus speaker identification.
+So the extension records no audio and needs no tab-capture permission.
 
 ### Privacy
 
 - Nothing runs on Meet until you press **Start capture**. The captions reader
   is injected into that one tab only then, and stops when you stop, leave the
   meeting or close the tab.
-- The transcript, notes and settings are kept in `chrome.storage.local` on
-  this device only.
-- Data leaves the browser only when you click **Generate notes**, and only
-  to the Claude API (`api.anthropic.com`), sent with your API key.
+- The transcript and settings are kept in `chrome.storage.local` on this
+  device only. The extension sends nothing anywhere.
+- "Open in ChatGPT / Claude" puts the prompt in a new tab's address and on
+  your clipboard. It reaches that service only because you open it there.
+  Long prompts don't fit in an address and are only copied: paste them into
+  the chat that opens.
 - Tell your team you're taking notes.
 
 ## Setup
 
-1. Get a Claude API key at console.anthropic.com.
-2. `npm install && npm run build`
-3. Open `chrome://extensions`, turn on **Developer mode**, click **Load
+1. `npm install && npm run build`
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load
    unpacked** and choose `.output/chrome-mv3`.
-4. Pin Standup AI and click its icon. Under **Settings**, paste the API key
-   and your name. Meet labels your own captions "You", and your name replaces
-   it in the notes.
+3. Pin Standup AI and click its icon. Under **Settings**, enter your name.
+   Meet labels your own captions "You", and your name replaces it in the notes.
 
 ## Architecture
 
@@ -66,11 +89,12 @@ src/
 │  ├─ captions.ts              Meet caption DOM parsing + CaptionTracker (merges in-place rewrites)
 │  └─ captions-runner.ts       MutationObserver loop, batching, retry
 ├─ sidepanel/                  UI: CapturePanel, TranscriptPanel, NotesPanel, SettingsPanel;
-│                              generateNotes.ts (Claude API call)
+│                              chat.ts (open ChatGPT / Claude with the prompt)
 └─ shared/
    ├─ messages.ts              Message protocol: RequestMap, EventMap, content commands, zod validation
    ├─ session.ts, storage.ts   Stored session/settings schemas and typed storage access
-   ├─ transcript.ts, notes.ts  Transcript and notes models, formatting
+   ├─ sorter.ts                Keyword sorting into Yesterday / Today / Blockers
+   ├─ transcript.ts, notes.ts  Transcript and notes models, Markdown, rewrite prompt
    └─ meet.ts                  Google Meet URL parsing
 ```
 
@@ -88,19 +112,16 @@ with its payload type, zod schema and allowed sender. A missing handler is a
 compile error. Incoming messages are validated before use. Caption updates
 are accepted only from the Meet tab being captured, for the current session.
 
-**Notes.** `generateNotes.ts` calls `claude-opus-5-5` through the Anthropic
-TypeScript SDK with structured output (`betaZodOutputFormat`). The reply is
-validated against the same zod schema the UI renders, so it can't come back
-malformed. If the model declines, the API's server-side fallback retries on
-another model. The call runs in the side panel; the key is the user's own and
-goes only to `api.anthropic.com`.
+**Notes.** `sortTranscript` (`src/shared/sorter.ts`) derives the notes from
+the transcript every time it changes, so they update live and always match
+the transcript, including after edits. Nothing about the notes is stored.
 
 ### Permissions
 
 | Permission | Why |
 | --- | --- |
 | `sidePanel` | The UI |
-| `storage` | Transcript, notes and settings on this device |
+| `storage` | Transcript and settings on this device |
 | `scripting` | Inject the captions reader when a capture starts |
 | `https://meet.google.com/*` | Detect a Meet call in the active tab; inject the reader |
 
@@ -122,7 +143,13 @@ npm run check      # typecheck (strict) + ESLint (strictTypeChecked) + Vitest
   are on, update those selectors.
 - Meet labels your own captions "You" in English; set **Your name** in Settings.
   In other Meet languages the label differs; the notes then use it as is.
-- Caption accuracy is Meet's. Use **Edit** to fix names or terms before
-  generating notes.
+- Sorting relies on the usual standup phrasing. An update without cue words
+  ends up under Unsorted, and a sentence like "yesterday's bug is fixed
+  today" goes to whichever cue it hits first. Check the cards, or use the
+  ChatGPT / Claude step to tidy up.
+- Caption accuracy is Meet's. Use **Edit** to fix names or terms.
+- Pre-filling ChatGPT and Claude uses their `?q=` link, which those sites
+  support but may change. The prompt is always copied too, so pasting
+  (Ctrl+V or ⌘V) still works.
 - One standup is kept at a time; starting a new capture replaces it. Copy the
   notes out first.

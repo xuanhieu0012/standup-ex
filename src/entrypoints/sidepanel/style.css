@@ -277,3 +277,12 @@ kbd {
   border-radius: 3px;
   padding: 0 3px;
 }
+
+.subheading {
+  font-size: 13px;
+  margin: 14px 0 4px;
+}
+
+.controls--wrap {
+  flex-wrap: wrap;
+}

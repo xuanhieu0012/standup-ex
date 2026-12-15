@@ -28,7 +28,7 @@ export function App() {
       <TranscriptPanel session={session.value} />
       <NotesPanel session={session.value} settings={settings.value} />
       <SettingsPanel
-        key={`${settings.value.apiKey}\u0000${settings.value.userName}`}
+        key={settings.value.userName}
         settings={settings.value}
       />
     </main>

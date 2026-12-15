@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { notesToMarkdown, type MemberUpdate } from '@/shared/notes';
+import { useMemo, useState } from 'react';
+import { buildRewritePrompt, notesToMarkdown, type MemberUpdate } from '@/shared/notes';
 import type { CaptureSession, Settings } from '@/shared/session';
-import { updateSession } from '@/shared/storage';
+import { sortTranscript } from '@/shared/sorter';
+import { formatTranscript } from '@/shared/transcript';
+import { CHAT_APPS, openInChat, type ChatApp } from './chat';
 import { errorMessage } from './format';
-import { generateNotes } from './generateNotes';
 
 function ItemList({ label, items }: { label: string; items: readonly string[] }) {
   return (
@@ -28,9 +29,8 @@ function MemberCard({ member }: { member: MemberUpdate }) {
       <h3>{member.name}</h3>
       <ItemList label="Yesterday" items={member.yesterday} />
       <ItemList label="Today" items={member.today} />
-      {member.blockers.length > 0 && (
-        <ItemList label="Blockers" items={member.blockers} />
-      )}
+      {member.blockers.length > 0 && <ItemList label="Blockers" items={member.blockers} />}
+      {member.unsorted.length > 0 && <ItemList label="Unsorted" items={member.unsorted} />}
     </article>
   );
 }
@@ -46,108 +46,113 @@ export function NotesPanel({
   session: CaptureSession | null;
   settings: Settings;
 }) {
-  const [generating, setGenerating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
 
-  const hasTranscript = session?.segments.some((s) => s.text.trim() !== '') ?? false;
-  const capturing = session?.status === 'capturing';
-  const missingKey = settings.apiKey.trim() === '';
+  const notes = useMemo(
+    () => (session ? sortTranscript(session.segments, settings.userName) : null),
+    [session, settings.userName],
+  );
 
-  async function generate() {
-    if (!session) return;
-    setGenerating(true);
-    setError(null);
+  if (!session || !notes || notes.members.length === 0) {
+    return (
+      <section className="card" aria-labelledby="notes-heading">
+        <header className="card__header">
+          <h2 id="notes-heading">Standup notes</h2>
+        </header>
+        <p className="muted">
+          Notes appear here as people give their updates, sorted into
+          Yesterday, Today and Blockers.
+        </p>
+      </section>
+    );
+  }
+
+  const title = notesTitle(session);
+  const capturing = session.status === 'capturing';
+
+  function prompt(): string {
+    if (!session || !notes) return '';
+    const named = session.segments.map((s) =>
+      s.speaker === 'You' && settings.userName.trim() !== ''
+        ? { ...s, speaker: settings.userName.trim() }
+        : s,
+    );
+    return buildRewritePrompt(notes, title, formatTranscript(named, session.startedAt));
+  }
+
+  async function act(action: () => Promise<string>) {
     try {
-      const notes = await generateNotes({
-        apiKey: settings.apiKey,
-        segments: session.segments,
-        startedAt: session.startedAt,
-        meetingCode: session.meetingCode,
-        userName: settings.userName,
-      });
-      await updateSession((s) =>
-        s.id === session.id ? { ...s, notes, notesGeneratedAt: Date.now() } : s,
-      );
+      setStatus({ text: await action(), error: false });
     } catch (e: unknown) {
-      setError(errorMessage(e));
-    } finally {
-      setGenerating(false);
+      setStatus({ text: `Could not copy: ${errorMessage(e)}`, error: true });
     }
   }
 
-  async function copy() {
-    if (!session?.notes) return;
-    await navigator.clipboard.writeText(notesToMarkdown(session.notes, notesTitle(session)));
-    setCopied(true);
-    setTimeout(() => {
-      setCopied(false);
-    }, 2000);
-  }
-
-  let hint: string | null = null;
-  if (!hasTranscript) hint = 'Capture or paste a transcript first.';
-  else if (capturing) hint = 'Stop the capture to generate notes.';
-  else if (missingKey) hint = 'Add your Claude API key in Settings below.';
+  const openIn = (app: ChatApp) =>
+    act(async () => {
+      const prefilled = await openInChat(app, prompt());
+      const { label } = CHAT_APPS[app];
+      return prefilled
+        ? `Opened ${label} with your notes. Check the result there.`
+        : `The notes are too long to pre-fill, so they're copied: paste them into ${label} (Ctrl+V or ⌘V) and send.`;
+    });
 
   return (
     <section className="card" aria-labelledby="notes-heading">
       <header className="card__header">
         <h2 id="notes-heading">Standup notes</h2>
-        {session?.notes && (
-          <button type="button" className="button--small" onClick={() => void copy()}>
-            {copied ? 'Copied' : 'Copy Markdown'}
-          </button>
-        )}
+        {capturing && <span className="muted">Updating live</span>}
       </header>
 
-      <div className="controls">
+      <div className="notes">
+        {notes.members.map((member, i) => (
+          <MemberCard key={`${member.name}-${String(i)}`} member={member} />
+        ))}
+      </div>
+
+      <h3 className="subheading">Polish the wording</h3>
+      <p className="muted">
+        Sorted by keywords, in each person’s own words. To clean them up, open
+        them in an AI chat you already use, with a rewrite prompt and the
+        transcript included.
+      </p>
+      <div className="controls controls--wrap">
+        <button type="button" className="button--primary" onClick={() => void openIn('chatgpt')}>
+          Open in ChatGPT
+        </button>
+        <button type="button" className="button--primary" onClick={() => void openIn('claude')}>
+          Open in Claude
+        </button>
         <button
           type="button"
-          className="button--primary"
-          disabled={generating || hint !== null}
-          onClick={() => void generate()}
+          onClick={() =>
+            void act(async () => {
+              await navigator.clipboard.writeText(prompt());
+              return 'Prompt copied. Paste it into any AI chat.';
+            })
+          }
         >
-          {generating
-            ? 'Generating…'
-            : session?.notes
-              ? 'Regenerate notes'
-              : 'Generate notes'}
+          Copy prompt
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            void act(async () => {
+              await navigator.clipboard.writeText(notesToMarkdown(notes, title));
+              return 'Notes copied as Markdown.';
+            })
+          }
+        >
+          Copy Markdown
         </button>
       </div>
-      {hint && <p className="muted">{hint}</p>}
-      {!hint && !session?.notes && !generating && (
-        <p className="muted">
-          Sends the transcript to the Claude API with your key and returns
-          Yesterday / Today / Blockers for each person.
+      {status && (
+        <p
+          className={status.error ? 'callout callout--error' : 'muted'}
+          role={status.error ? 'alert' : 'status'}
+        >
+          {status.text}
         </p>
-      )}
-
-      {error && (
-        <p className="callout callout--error" role="alert">
-          {error}
-        </p>
-      )}
-
-      {session?.notes && (
-        <div className="notes">
-          {session.notes.members.length === 0 && (
-            <p className="muted">No standup updates were found in the transcript.</p>
-          )}
-          {session.notes.members.map((member, i) => (
-            <MemberCard key={`${member.name}-${String(i)}`} member={member} />
-          ))}
-          {session.notes.other_notes.length > 0 && (
-            <article className="member">
-              <h3>Other notes</h3>
-              <ul>
-                {session.notes.other_notes.map((note, i) => (
-                  <li key={i}>{note}</li>
-                ))}
-              </ul>
-            </article>
-          )}
-        </div>
       )}
     </section>
   );

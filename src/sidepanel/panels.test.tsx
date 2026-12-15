@@ -16,8 +16,6 @@ const session = (overrides: Partial<CaptureSession> = {}): CaptureSession => ({
   stoppedAt: 1,
   captionsDetected: true,
   segments: [{ id: 'a', speaker: 'Ana', text: 'Done', startedAt: 0 }],
-  notes: null,
-  notesGeneratedAt: null,
   ...overrides,
 });
 
@@ -52,33 +50,42 @@ describe('CapturePanel', () => {
 });
 
 describe('NotesPanel', () => {
-  it('asks for an API key before generating', () => {
-    render(<NotesPanel session={session()} settings={{ apiKey: '', userName: '' }} />);
-    expect(button(/Generate notes/).disabled).toBe(true);
-    expect(screen.getByText(/Add your Claude API key/)).toBeTruthy();
+  it('explains what will appear before anyone has spoken', () => {
+    render(<NotesPanel session={null} settings={{ userName: '' }} />);
+    expect(screen.getByText(/Notes appear here/)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('does not generate while capturing', () => {
-    render(
-      <NotesPanel session={session({ status: 'capturing' })} settings={{ apiKey: 'k', userName: '' }} />,
-    );
-    expect(button(/Generate notes/).disabled).toBe(true);
-  });
-
-  it('shows member notes', () => {
+  it('sorts the transcript into member notes with the user name for "You"', () => {
     render(
       <NotesPanel
         session={session({
-          notes: {
-            members: [{ name: 'Ana', yesterday: ['Login page'], today: ['Billing'], blockers: [] }],
-            other_notes: [],
-          },
+          segments: [
+            { id: 'a', speaker: 'Ana', text: 'Yesterday I finished the login page.', startedAt: 0 },
+            { id: 'b', speaker: 'You', text: 'Today I will deploy billing.', startedAt: 1 },
+          ],
         })}
-        settings={{ apiKey: 'k', userName: '' }}
+        settings={{ userName: 'Sam' }}
       />,
     );
-    expect(screen.getByText('Login page')).toBeTruthy();
-    expect(button(/Copy Markdown/)).toBeTruthy();
-    expect(button(/Regenerate notes/).disabled).toBe(false);
+    expect(screen.getByRole('heading', { name: 'Ana' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Sam' })).toBeTruthy();
+    expect(screen.getByText('Yesterday I finished the login page.')).toBeTruthy();
+    for (const name of [/Open in ChatGPT/, /Open in Claude/, /Copy prompt/, /Copy Markdown/]) {
+      expect(button(name).disabled).toBe(false);
+    }
+  });
+
+  it('marks the notes as live while capturing', () => {
+    render(
+      <NotesPanel
+        session={session({
+          status: 'capturing',
+          segments: [{ id: 'a', speaker: 'Ana', text: 'Today tests.', startedAt: 0 }],
+        })}
+        settings={{ userName: '' }}
+      />,
+    );
+    expect(screen.getByText('Updating live')).toBeTruthy();
   });
 });

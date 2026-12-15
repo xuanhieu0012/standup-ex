@@ -43,8 +43,7 @@ export function CapturePanel({
   }
 
   const callTab = activeTab?.kind === 'meet-call' ? activeTab : null;
-  const hasPrevious =
-    session !== null && (session.segments.length > 0 || session.notes !== null);
+  const hasPrevious = session !== null && session.segments.length > 0;
 
   return (
     <section className="card" aria-labelledby="capture-heading">
@@ -91,9 +90,9 @@ export function CapturePanel({
       ) : (
         <>
           <p className="muted">
-            Standup AI reads Google Meet’s live captions in the Meet tab. Nothing
-            leaves your browser until you click “Generate notes”. Let your team
-            know you’re taking notes.
+            Standup AI reads Google Meet’s live captions in the Meet tab and
+            sorts them into notes as people speak. Everything stays in your
+            browser. Let your team know you’re taking notes.
           </p>
           {hasPrevious && callTab && (
             <p className="muted">Starting replaces the current transcript and notes.</p>
