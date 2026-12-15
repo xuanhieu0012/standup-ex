@@ -28,6 +28,24 @@ async function send(command: OffscreenCommand): Promise<OffscreenReply> {
   return reply;
 }
 
+/** Turns Chrome's tabCapture refusal into what to do about it. */
+export function tabCaptureHelp(reason: string): string {
+  if (/active stream/i.test(reason)) {
+    return (
+      'This tab is already being recorded or shared (by Standup AI or another extension). ' +
+      'Stop that first, or reload the Meet tab, then press Start again.'
+    );
+  }
+  if (/invoked|activeTab|permission/i.test(reason)) {
+    return (
+      'Chrome only lets Standup AI record a tab after you click its toolbar icon on that tab. ' +
+      'With the Meet tab showing, click the Standup AI icon (even if the panel is already open), ' +
+      `then press Start again. (Chrome said: ${reason})`
+    );
+  }
+  return `Chrome would not let Standup AI record this tab. (Chrome said: ${reason})`;
+}
+
 export async function startRecorder(
   tabId: number,
   recordingId: string,
@@ -38,10 +56,7 @@ export async function startRecorder(
     streamId = await browser.tabCapture.getMediaStreamId({ targetTabId: tabId });
   } catch (error: unknown) {
     console.warn('[Standup AI] tabCapture refused', error);
-    throw new CaptureError(
-      'Chrome only lets Standup AI record a tab after you click its toolbar icon on that tab. ' +
-        'Click the Standup AI icon while the Meet tab is showing, then press Start again.',
-    );
+    throw new CaptureError(tabCaptureHelp(error instanceof Error ? error.message : String(error)));
   }
   await ensureOffscreenDocument();
   const reply = await send({

@@ -26,12 +26,21 @@ async function publishActiveMeetTab(windowId: number): Promise<void> {
 }
 
 export default defineBackground(() => {
-  // Clicking the toolbar icon opens the side panel instead of a popup.
+  // Clicking the toolbar icon opens the side panel. This is done by hand in
+  // action.onClicked (not openPanelOnActionClick) because Chrome only counts
+  // a click handled there as "invoking" the extension on the tab, which
+  // chrome.tabCapture requires before audio mode can record that tab.
   browser.sidePanel
-    .setPanelBehavior({ openPanelOnActionClick: true })
+    .setPanelBehavior({ openPanelOnActionClick: false })
     .catch((error: unknown) => {
       console.error('[Standup AI] Could not set side panel behaviour', error);
     });
+  browser.action.onClicked.addListener((tab) => {
+    // Must run straight away: Chrome only opens the panel during the click.
+    browser.sidePanel.open({ windowId: tab.windowId }).catch((error: unknown) => {
+      console.error('[Standup AI] Could not open the side panel', error);
+    });
+  });
 
   const capture = new CaptureController({
     now: () => Date.now(),

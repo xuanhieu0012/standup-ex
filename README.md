@@ -50,7 +50,8 @@ what the "Open in ChatGPT / Claude" step is for, if you want it.
 Captions mode is the default. If you'd rather not depend on captions, pick
 **Audio recording** before you start:
 
-1. Click the Standup AI toolbar icon **while the Meet tab is showing** (Chrome
+1. Click the Standup AI toolbar icon **while the Meet tab is showing**, even if
+   the panel is already open (Chrome
    only lets an extension record a tab after you invoke it there).
 2. Choose **Audio recording**, and keep **Record my microphone too** on. The
    first time, **Allow microphone** opens a page where Chrome asks once.
