@@ -7,6 +7,7 @@ function handlers(overrides: Partial<RequestHandlers> = {}): RequestHandlers {
   return {
     'meet/get-active-tab': unused,
     'capture/start': unused,
+    'recorder/ended': unused,
     'capture/stop': unused,
     'captions/update': unused,
     ...overrides,
@@ -18,9 +19,9 @@ describe('createRequestHandler', () => {
     const start = vi.fn().mockResolvedValue({ sessionId: 's' });
     const handle = createRequestHandler(handlers({ 'capture/start': start }));
 
-    const response = await handle(createRequest('capture/start', { tabId: 5 }), { meetTabId: undefined });
+    const response = await handle(createRequest('capture/start', { tabId: 5, mode: 'captions', includeMic: false }), { meetTabId: undefined });
 
-    expect(start).toHaveBeenCalledWith({ tabId: 5 }, { meetTabId: undefined });
+    expect(start).toHaveBeenCalledWith({ tabId: 5, mode: 'captions', includeMic: false }, { meetTabId: undefined });
     expect(response).toEqual({ ok: true, data: { sessionId: 's' } });
   });
 

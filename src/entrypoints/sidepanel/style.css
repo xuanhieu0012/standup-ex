@@ -286,3 +286,78 @@ kbd {
 .controls--wrap {
   flex-wrap: wrap;
 }
+
+.mode {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.mode legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.checkbox {
+  display: block;
+  margin: 4px 0;
+}
+
+.track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.track > span {
+  flex: none;
+  width: 64px;
+}
+
+.track audio {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+}
+
+a.button {
+  display: inline-block;
+  color: inherit;
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+
+.transcript li.uncertain {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+
+.speaker-fix {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.speaker-fix select {
+  font-weight: 600;
+}
+
+input[type='radio'],
+input[type='checkbox'] {
+  width: auto;
+  margin: 0 6px 0 0;
+  padding: 0;
+  vertical-align: middle;
+}
+
+.mode label,
+.checkbox {
+  font-weight: 400;
+}

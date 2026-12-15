@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CaptureSession } from '@/shared/session';
 import { saveSession, updateSession } from '@/shared/storage';
-import { parseEditableText, transcriptToEditableText } from '@/shared/transcript';
+import { SELF_LABEL } from '@/shared/sorter';
+import { UNKNOWN_SPEAKER } from '@/shared/attribution';
+import {
+  parseEditableText,
+  transcriptToEditableText,
+  type TranscriptSegment,
+} from '@/shared/transcript';
 import { errorMessage } from './format';
 
 function newManualSession(text: string): CaptureSession {
@@ -16,10 +22,71 @@ function newManualSession(text: string): CaptureSession {
     stoppedAt: startedAt,
     captionsDetected: null,
     segments: parseEditableText(text, startedAt, id),
+    mode: 'captions',
+    activity: [],
+    participants: [],
+    audio: null,
   };
 }
 
-export function TranscriptPanel({ session }: { session: CaptureSession | null }) {
+/** Sets who said a turn (and marks it checked). */
+async function setSpeaker(sessionId: string, segmentId: string, speaker: string) {
+  await updateSession((s) =>
+    s.id !== sessionId
+      ? s
+      : {
+          ...s,
+          segments: s.segments.map((segment) =>
+            segment.id === segmentId ? { id: segment.id, speaker, text: segment.text, startedAt: segment.startedAt } : segment,
+          ),
+        },
+  );
+}
+
+function SpeakerPicker({
+  session,
+  segment,
+  userName,
+}: {
+  session: CaptureSession;
+  segment: TranscriptSegment;
+  userName: string;
+}) {
+  const names = [
+    ...new Set([segment.speaker, ...session.participants, SELF_LABEL, UNKNOWN_SPEAKER]),
+  ];
+  const label = (name: string) => (name === SELF_LABEL && userName !== '' ? `${userName} (you)` : name);
+  return (
+    <span className="speaker-fix">
+      <select
+        aria-label="Who said this?"
+        value={segment.speaker}
+        onChange={(e) => void setSpeaker(session.id, segment.id, e.target.value)}
+      >
+        {names.map((name) => (
+          <option key={name} value={name}>
+            {label(name)}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="button--small"
+        onClick={() => void setSpeaker(session.id, segment.id, segment.speaker)}
+      >
+        Looks right
+      </button>
+    </span>
+  );
+}
+
+export function TranscriptPanel({
+  session,
+  userName = '',
+}: {
+  session: CaptureSession | null;
+  userName?: string;
+}) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -96,17 +163,28 @@ export function TranscriptPanel({ session }: { session: CaptureSession | null })
         </>
       ) : session && session.segments.length > 0 ? (
         <ol className="transcript" ref={listRef}>
-          {session.segments.map((segment) => (
-            <li key={segment.id}>
-              <span className="speaker">{segment.speaker}</span> {segment.text}
-            </li>
-          ))}
+          {session.segments.map((segment) =>
+            segment.uncertain === true ? (
+              <li key={segment.id} className="uncertain">
+                <SpeakerPicker session={session} segment={segment} userName={userName} />{' '}
+                {segment.text}
+              </li>
+            ) : (
+              <li key={segment.id}>
+                <span className="speaker">{segment.speaker}</span> {segment.text}
+              </li>
+            ),
+          )}
         </ol>
       ) : (
         <p className="muted">
-          {capturing
-            ? 'Waiting for someone to speak…'
-            : 'Captured captions will appear here.'}
+          {session?.mode === 'audio'
+            ? capturing
+              ? 'Recording. The transcript appears after you stop and transcribe.'
+              : 'Transcribe the recording to see the transcript here.'
+            : capturing
+              ? 'Waiting for someone to speak…'
+              : 'Captured captions will appear here.'}
         </p>
       )}
 

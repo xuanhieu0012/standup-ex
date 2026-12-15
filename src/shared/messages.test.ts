@@ -41,6 +41,8 @@ describe('isRequest: captions/update', () => {
           sessionId: 's',
           captionsDetected: true,
           segments: [{ id: 'a', speaker: 'Ana', text: 'hi', startedAt: 1 }],
+          activity: [{ speaker: 'Ana', start: 0, end: 500, source: 'indicator' }],
+          participants: ['Ana'],
         }),
       ),
     ).toBe(true);

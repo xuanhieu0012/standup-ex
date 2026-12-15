@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { getActiveMeetTab } from '@/background/active-meet-tab';
 import { CaptureController, CaptureError } from '@/background/capture';
+import { startRecorder, stopRecorder } from '@/background/offscreen';
 import { createRequestHandler } from '@/background/request-handler';
 import { isFromOwnExtensionPage, meetTabIdOf } from '@/background/sender';
 import { createEvent, isRequest, requestSources } from '@/shared/messages';
@@ -47,18 +48,22 @@ export default defineBackground(() => {
     sendContentCommand: async (tabId, command) => {
       await browser.tabs.sendMessage(tabId, command);
     },
+    startRecorder,
+    stopRecorder,
   });
 
   const handleRequest = createRequestHandler(
     {
       'meet/get-active-tab': ({ windowId }) =>
         getActiveMeetTab(windowId, queryActiveTab),
-      'capture/start': ({ tabId }) => capture.start(tabId),
+      'capture/start': ({ tabId, mode, includeMic }) =>
+        capture.start(tabId, { mode, includeMic }),
       'capture/stop': () => capture.stop(),
       'captions/update': (payload, { meetTabId }) => {
         if (meetTabId === undefined) throw new Error('Not from a Meet tab');
         return capture.captionsUpdate(meetTabId, payload);
       },
+      'recorder/ended': (payload) => capture.recorderEnded(payload),
     },
     (error) => {
       if (error instanceof CaptureError) return error.message;

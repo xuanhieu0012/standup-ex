@@ -13,7 +13,7 @@ export function SettingsPanel({ settings }: { settings: Settings }) {
 
   async function save() {
     try {
-      await saveSettings({ userName: userName.trim() });
+      await saveSettings({ ...settings, userName: userName.trim() });
       setStatus('Saved');
     } catch (e: unknown) {
       setStatus(errorMessage(e));

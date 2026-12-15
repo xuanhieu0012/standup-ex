@@ -45,24 +45,43 @@ Filler such as "um" and leading "so / and / okay" is removed.
 Items stay in each person's own words, caption mistakes included. That is
 what the "Open in ChatGPT / Claude" step is for, if you want it.
 
-### Why captions instead of recording audio
+### Audio mode (optional)
 
-Meet's captions already provide both the text and the speaker's name. A
-recording would need a speech-to-text service plus speaker identification.
-So the extension records no audio and needs no tab-capture permission.
+Captions mode is the default. If you'd rather not depend on captions, pick
+**Audio recording** before you start:
+
+1. Click the Standup AI toolbar icon **while the Meet tab is showing** (Chrome
+   only lets an extension record a tab after you invoke it there).
+2. Choose **Audio recording**, and keep **Record my microphone too** on. The
+   first time, **Allow microphone** opens a page where Chrome asks once.
+3. **Start recording.** Chrome shows its "tab is being shared" indicator; you
+   still hear the meeting. Standup AI also watches Meet's speaker highlight
+   (and captions, if on) to note *who* spoke *when*.
+4. **Stop recording**, then **Transcribe on this device**. Whisper runs in the
+   side panel (WebGPU, or WebAssembly on the CPU). The model downloads once
+   from Hugging Face (tiny ≈ 40 MB, base ≈ 80 MB, small ≈ 250 MB) and is
+   cached; the audio never leaves your computer.
+5. Each word gets the name Meet highlighted at that moment; your microphone
+   is always you. Lines where the timeline was unclear are highlighted with
+   a name picker: choose the right person or press **Looks right**.
+
+The recording (meeting and mic as separate tracks) can be played back and
+downloaded. Only the latest one is kept, in IndexedDB on this device.
 
 ### Privacy
 
-- Nothing runs on Meet until you press **Start capture**. The captions reader
+- Nothing runs on Meet until you press **Start capture** (or **Start
+  recording**). Audio mode is off unless you choose it for that standup. The captions reader
   is injected into that one tab only then, and stops when you stop, leave the
   meeting or close the tab.
-- The transcript and settings are kept in `chrome.storage.local` on this
-  device only. The extension sends nothing anywhere.
+- The transcript and settings are kept in `chrome.storage.local`, and audio
+  in IndexedDB, on this device only. The extension sends nothing anywhere;
+  the only download is the Whisper model, the first time you transcribe.
 - "Open in ChatGPT / Claude" puts the prompt in a new tab's address and on
   your clipboard. It reaches that service only because you open it there.
   Long prompts don't fit in an address and are only copied: paste them into
   the chat that opens.
-- Tell your team you're taking notes.
+- Tell your team you're taking notes, and that you're recording if you use audio mode.
 
 ## Setup
 
@@ -78,22 +97,31 @@ So the extension records no audio and needs no tab-capture permission.
 src/
 ├─ entrypoints/
 │  ├─ background.ts            Service worker: Meet-tab detection, capture session, message routing
-│  ├─ captions.content.ts      Captions reader (injected at runtime, not in the manifest)
+│  ├─ captions.content.ts      Captions + speaker-highlight reader (injected at runtime)
+│  ├─ offscreen/               Offscreen document that records the tab and mic (audio mode)
+│  ├─ microphone/              Page that asks Chrome for microphone access once
 │  └─ sidepanel/               Side panel page (React root + CSS)
 ├─ background/
 │  ├─ active-meet-tab.ts       Tab -> { no-meet | meet-home | meet-call }
 │  ├─ capture.ts               CaptureController: start/stop, caption updates, tab close/reload
+│  ├─ offscreen.ts             tabCapture stream id + offscreen recorder start/stop
 │  ├─ request-handler.ts       Typed request dispatcher (one handler per request type)
 │  └─ sender.ts                Who may send what: extension pages vs. the Meet tab
 ├─ content/
 │  ├─ captions.ts              Meet caption DOM parsing + CaptionTracker (merges in-place rewrites)
-│  └─ captions-runner.ts       MutationObserver loop, batching, retry
-├─ sidepanel/                  UI: CapturePanel, TranscriptPanel, NotesPanel, SettingsPanel;
+│  ├─ captions-runner.ts       MutationObserver loop, speaker sampling, batching, retry
+│  └─ speakers.ts              Participant names + who Meet highlights as speaking
+├─ offscreen/recorder.ts       MediaRecorder per track (tab, mic) -> IndexedDB chunks
+├─ transcribe/                 Whisper worker (Transformers.js), decoding, words -> named turns
+├─ sidepanel/                  UI: CapturePanel, AudioPanel, TranscriptPanel, NotesPanel, SettingsPanel;
 │                              chat.ts (open ChatGPT / Claude with the prompt)
 └─ shared/
    ├─ messages.ts              Message protocol: RequestMap, EventMap, content commands, zod validation
    ├─ session.ts, storage.ts   Stored session/settings schemas and typed storage access
    ├─ sorter.ts                Keyword sorting into Yesterday / Today / Blockers
+   ├─ timeline.ts              Speaker intervals (who was marked speaking, when)
+   ├─ attribution.ts           Whisper words + timeline -> turns with names and confidence
+   ├─ audio-store.ts           IndexedDB storage for recorded audio
    ├─ transcript.ts, notes.ts  Transcript and notes models, Markdown, rewrite prompt
    └─ meet.ts                  Google Meet URL parsing
 ```
@@ -106,6 +134,18 @@ most once a second). The worker merges them into the session in
 service-worker operations on the session run one at a time, so updates and
 stop never overwrite each other. The session lives in storage, so it survives
 the service worker being suspended.
+
+**Audio mode.** On `capture/start` with `mode: 'audio'` the worker gets a
+stream id for the tab (`chrome.tabCapture.getMediaStreamId`), opens the
+offscreen document and tells it to record. The offscreen document records the
+tab and the mic as two tracks in one-second chunks to IndexedDB and plays the
+tab audio back. Meanwhile the content script sends speaker intervals
+(`activity`) from Meet's highlight and caption labels. After Stop, the side
+panel decodes each track to 16 kHz, runs Whisper in a Web Worker with word
+timestamps, and `buildTranscript` names each word from the timeline (shifted
+for the highlight's lag), groups words into turns, marks unclear turns
+uncertain, and labels mic words as you (dropping mic words that are just the
+meeting's echo).
 
 **Messaging.** Every message type is declared once in `src/shared/messages.ts`
 with its payload type, zod schema and allowed sender. A missing handler is a
@@ -124,8 +164,12 @@ the transcript, including after edits. Nothing about the notes is stored.
 | `storage` | Transcript and settings on this device |
 | `scripting` | Inject the captions reader when a capture starts |
 | `https://meet.google.com/*` | Detect a Meet call in the active tab; inject the reader |
+| `tabCapture` | Audio mode: record the Meet tab's audio |
+| `offscreen` | Audio mode: hold the recording in an offscreen document |
 
-No `tabs`, `tabCapture`, microphone or other-site access.
+No `tabs` or other-site access. The microphone is asked for only if you
+choose to record it. The extension pages allow `'wasm-unsafe-eval'` so
+Whisper can run as WebAssembly; scripts still load only from the extension.
 
 ## Development
 
@@ -151,5 +195,13 @@ npm run check      # typecheck (strict) + ESLint (strictTypeChecked) + Vitest
 - Pre-filling ChatGPT and Claude uses their `?q=` link, which those sites
   support but may change. The prompt is always copied too, so pasting
   (Ctrl+V or ⌘V) still works.
+- **Audio mode's speaker names come from Meet's highlight**, whose markup is
+  also undocumented: its selectors are in `SPEAKER_SELECTORS`
+  (`src/content/speakers.ts`) and were not checked against live Meet. If the
+  highlight isn't found, names come from captions (if on), else lines are
+  marked uncertain for you to fix. Two people talking at once, or someone
+  speaking in a muted tile, can get the wrong name.
+- Transcribing on the CPU can take several minutes for a long standup with
+  the larger models; WebGPU is faster, and **Fast (tiny)** is quickest. Whisper models here are English-only.
 - One standup is kept at a time; starting a new capture replaces it. Copy the
   notes out first.

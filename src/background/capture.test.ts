@@ -17,6 +17,8 @@ function setup(overrides: Partial<CaptureDeps> = {}) {
     getTabUrl: () => Promise.resolve(CALL),
     injectCaptionsScript: vi.fn(() => Promise.resolve()),
     sendContentCommand: vi.fn(() => Promise.resolve()),
+    startRecorder: vi.fn(() => Promise.resolve({ startedAt: 1100, micIncluded: true, micError: null })),
+    stopRecorder: vi.fn(() => Promise.resolve({ stoppedAt: 2000 })),
     ...overrides,
   };
   return { controller: new CaptureController(deps), deps, stored: () => stored };
@@ -58,13 +60,13 @@ describe('CaptureController', () => {
     const segment = { id: 'a', speaker: 'Ana', text: 'hi', startedAt: 1 };
 
     await expect(
-      controller.captionsUpdate(8, { sessionId: 'session-1', captionsDetected: true, segments: [segment] }),
+      controller.captionsUpdate(8, { sessionId: 'session-1', captionsDetected: true, segments: [segment], activity: [], participants: [] }),
     ).resolves.toEqual({ active: false });
     await expect(
-      controller.captionsUpdate(7, { sessionId: 'old', captionsDetected: true, segments: [segment] }),
+      controller.captionsUpdate(7, { sessionId: 'old', captionsDetected: true, segments: [segment], activity: [], participants: [] }),
     ).resolves.toEqual({ active: false });
     await expect(
-      controller.captionsUpdate(7, { sessionId: 'session-1', captionsDetected: true, segments: [segment] }),
+      controller.captionsUpdate(7, { sessionId: 'session-1', captionsDetected: true, segments: [segment], activity: [], participants: [] }),
     ).resolves.toEqual({ active: true });
 
     expect(stored()?.segments).toEqual([segment]);
@@ -121,4 +123,88 @@ describe('CaptureController', () => {
     await Promise.all([starting, stopping]);
     expect(order).toEqual(['inject', 'stop']);
   });
+
+  describe('audio mode', () => {
+    const ids = () => {
+      let n = 0;
+      return () => `id-${String((n += 1))}`;
+    };
+
+    it('starts the recorder and records its start time', async () => {
+      const { controller, deps, stored } = setup({ newId: ids() });
+      await controller.start(7, { mode: 'audio', includeMic: true });
+      expect(deps.startRecorder).toHaveBeenCalledWith(7, 'id-2', true);
+      expect(stored()).toMatchObject({
+        mode: 'audio',
+        audio: { recordingId: 'id-2', status: 'recording', startedAt: 1100, micIncluded: true },
+      });
+    });
+
+    it('stops the recorder on Stop and keeps the recording', async () => {
+      const { controller, deps, stored } = setup({ newId: ids() });
+      await controller.start(7, { mode: 'audio', includeMic: false });
+      await controller.stop();
+      expect(deps.stopRecorder).toHaveBeenCalledWith('id-2');
+      expect(stored()).toMatchObject({ status: 'stopped', audio: { status: 'recorded', stoppedAt: 2000 } });
+    });
+
+    it('reports a recorder that cannot start, and stops the captions script', async () => {
+      const { controller, deps, stored } = setup({
+        startRecorder: () => Promise.reject(new CaptureError('Click the toolbar icon first.')),
+      });
+      await expect(controller.start(7, { mode: 'audio', includeMic: false })).rejects.toThrow(
+        'Click the toolbar icon first.',
+      );
+      expect(deps.sendContentCommand).toHaveBeenLastCalledWith(7, expect.objectContaining({ type: 'stop' }));
+      expect(stored()).toBeNull();
+    });
+
+    it('stops the session when the recording ends on its own', async () => {
+      const { controller, stored } = setup({ newId: ids() });
+      await controller.start(7, { mode: 'audio', includeMic: false });
+      await controller.recorderEnded({ recordingId: 'id-2', error: 'The tab stopped sharing audio.' });
+      expect(stored()).toMatchObject({
+        status: 'stopped',
+        audio: { status: 'failed', error: 'The tab stopped sharing audio.' },
+      });
+    });
+
+    it('takes speaker activity but not captions as the transcript', async () => {
+      const { controller, stored } = setup({ newId: ids() });
+      await controller.start(7, { mode: 'audio', includeMic: false });
+      await controller.captionsUpdate(7, {
+        sessionId: 'id-1',
+        captionsDetected: true,
+        segments: [{ id: 'a', speaker: 'Ana', text: 'hi', startedAt: 1 }],
+        activity: [{ speaker: 'Ana', start: 0, end: 900, source: 'captions' }],
+        participants: ['Ana', 'Ben'],
+      });
+      expect(stored()).toMatchObject({
+        segments: [],
+        activity: [{ speaker: 'Ana', start: 0, end: 900 }],
+        participants: ['Ana', 'Ben'],
+      });
+    });
+  });
+
+  it('takes the final flush that arrives just after Stop', async () => {
+    let now = 1000;
+    const { controller, stored } = setup({ now: () => now });
+    await controller.start(7);
+    await controller.stop();
+    now = 3000;
+    const late = {
+      sessionId: 'session-1',
+      captionsDetected: true,
+      segments: [],
+      activity: [{ speaker: 'Ana', start: 0, end: 900, source: 'indicator' as const }],
+      participants: [],
+    };
+    await expect(controller.captionsUpdate(7, late)).resolves.toEqual({ active: false });
+    expect(stored()?.activity).toHaveLength(1);
+    now = 10_000;
+    await controller.captionsUpdate(7, { ...late, activity: [{ speaker: 'Ana', start: 5000, end: 6000, source: 'indicator' }] });
+    expect(stored()?.activity).toHaveLength(1);
+  });
 });
+
