@@ -49,3 +49,34 @@ describe('notesToShortText', () => {
     );
   });
 });
+
+describe('heard in a real standup', () => {
+  it('reads tickets said in parts, but not versions', () => {
+    expect(formatTickets('adjustments on 64.10, which', 'INT')).toBe('adjustments on INT-6410, which');
+    expect(formatTickets('the updates for 6.3.07.', 'INT')).toBe('the updates for INT-6307.');
+    expect(formatTickets('upgrade to version 11.2.0', 'INT')).toBe('upgrade to version 11.2.0');
+    expect(formatTickets('node 22.1', 'INT')).toBe('node 22.1');
+  });
+
+  it('splits "and then" into two points and drops bare lead-ins', () => {
+    const text = notesToShortText(
+      {
+        members: [
+          {
+            name: 'Ryan Cole',
+            yesterday: ['Yesterday I worked on,', 'devops planning'],
+            today: [
+              "Today I have a planning meeting and then I've got to discuss or I guess continuing on planning various upgrades.",
+            ],
+            blockers: [],
+            unsorted: [],
+          },
+        ],
+      },
+      'INT',
+    );
+    expect(text).toBe(
+      'Ryan\n Yesterday: Devops planning\n Today: Planning meeting, continue planning various upgrades',
+    );
+  });
+});

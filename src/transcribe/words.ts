@@ -20,3 +20,43 @@ export function chunksToWords(chunks: readonly WhisperChunk[], startedAt: number
   }
   return words;
 }
+
+/**
+ * Whisper sometimes loops on a phrase ("I'll just go ahead and I'll just go
+ * ahead and …"). A phrase repeated back to back three or more times is kept
+ * once.
+ */
+export function collapseRepeats(words: readonly TimedWord[], maxPhrase = 8): TimedWord[] {
+  const key = (w: TimedWord | undefined) => (w?.text ?? '').toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
+  const out: TimedWord[] = [];
+  let i = 0;
+  while (i < words.length) {
+    let skipped = false;
+    for (let size = 1; size <= maxPhrase && !skipped; size++) {
+      let repeats = 1;
+      while (i + (repeats + 1) * size <= words.length) {
+        let same = true;
+        for (let k = 0; k < size && same; k++) {
+          same = key(words[i + k]) !== '' && key(words[i + k]) === key(words[i + repeats * size + k]);
+        }
+        if (!same) break;
+        repeats++;
+      }
+      if (repeats >= 3) {
+        out.push(...words.slice(i, i + size));
+        i += repeats * size;
+        // …and a last, cut-off copy ("I'll just go ahead.").
+        let k = 0;
+        while (k < size && i + k < words.length && key(words[i + k]) === key(words[i - size + k])) k++;
+        if (k >= Math.min(2, size)) i += k;
+        skipped = true;
+      }
+    }
+    if (!skipped) {
+      const word = words[i];
+      if (word) out.push(word);
+      i++;
+    }
+  }
+  return out;
+}

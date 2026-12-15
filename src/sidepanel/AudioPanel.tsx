@@ -94,7 +94,7 @@ export function AudioPanel({
       client.current ??= new WhisperClient();
       const whisper = client.current;
       setNotice(null);
-      const { segments, indicatorIgnored } = await transcribeSession(
+      const { segments, indicatorIgnored, handoffs } = await transcribeSession(
         session,
         model,
         {
@@ -105,15 +105,18 @@ export function AudioPanel({
         (p) => {
           setProgress(describeProgress(p));
         },
+        settings.userName,
       );
       await updateSession((s) => (s.id === session.id ? { ...s, segments } : s));
       if (segments.length === 0) setError('No speech found in the recording.');
       if (indicatorIgnored) {
         setNotice(
           'Meet’s speaker highlight looked wrong (it stayed on one person), so it was not used for names.' +
-            (session.captionsDetected === true
-              ? ' Names come from captions where they were shown.'
-              : ' Turn on captions in Meet next time for reliable names.'),
+            (handoffs > 0
+              ? ' Names come from who was called on to speak next.'
+              : session.captionsDetected === true
+                ? ' Names come from captions where they were shown.'
+                : ' Turn on captions in Meet next time for reliable names.'),
         );
       }
     } catch (e: unknown) {

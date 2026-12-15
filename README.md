@@ -126,6 +126,7 @@ src/
    ├─ sorter.ts                Keyword sorting into Yesterday / Today / Blockers
    ├─ timeline.ts              Speaker intervals (who was marked speaking, when)
    ├─ attribution.ts           Whisper words + timeline -> turns with names and confidence
+   ├─ handoffs.ts              Names called out between updates ("Mike." … "Ryan.") -> turns
    ├─ audio-store.ts           IndexedDB storage for recorded audio
    ├─ transcript.ts, notes.ts  Transcript and notes models, Markdown, rewrite prompt
    └─ meet.ts                  Google Meet URL parsing
@@ -147,8 +148,10 @@ tab and the mic as two tracks in one-second chunks to IndexedDB and plays the
 tab audio back. Meanwhile the content script sends speaker intervals
 (`activity`) from Meet's highlight and caption labels. After Stop, the side
 panel decodes each track to 16 kHz, runs Whisper in a Web Worker with word
-timestamps, and `buildTranscript` names each word from the timeline (shifted
-for the highlight's lag), groups words into turns, marks unclear turns
+timestamps, and `buildTranscript` names each word: first from captions
+labels, then from hand-offs (`findHandoffs`: the host saying the next person's
+name, matched loosely to the participant list since Whisper misspells names),
+then from the highlight timeline (shifted for its lag). It groups words into turns, marks unclear turns
 uncertain, and labels mic words as you (dropping mic words that are just the
 meeting's echo).
 
@@ -200,11 +203,16 @@ npm run check      # typecheck (strict) + ESLint (strictTypeChecked) + Vitest
 - Pre-filling ChatGPT and Claude uses their `?q=` link, which those sites
   support but may change. The prompt is always copied too, so pasting
   (Ctrl+V or ⌘V) still works.
-- **In audio mode, turn on captions for reliable names.** Without them,
-  names come from watching which video tile Meet animates as speaking
-  (`src/content/speakers.ts`). If that looks wrong (one person "speaking"
-  most of the meeting), it is ignored and lines are left for you to name. Two people talking at once, or someone
-  speaking in a muted tile, can get the wrong name.
+- **Names in audio mode.** The most reliable sources are captions labels
+  and the host calling the next person by name ("Mike." … "Ryan."): each
+  update goes to whoever was called, until the next name. The first speaker,
+  whom nobody called, is pre-filled when exactly one participant was never
+  called, and flagged for you to confirm. Without either, names come from
+  which video tile Meet animates as speaking (`src/content/speakers.ts`);
+  if that looks wrong (one person "speaking" most of the meeting, or
+  disagreeing with the names called), it is ignored and lines are left for
+  you to name. Questions from others during someone's update are given to
+  that person.
 - Transcribing on the CPU can take several minutes for a long standup with
   the larger models; WebGPU is faster, and **Fast (tiny)** is quickest. Whisper models here are English-only.
 - One standup is kept at a time; starting a new capture replaces it. Copy the

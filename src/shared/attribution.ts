@@ -13,6 +13,7 @@
  * or several people marked, or a speaker change in the middle of it.
  */
 
+import type { Handoff } from './handoffs';
 import type { SpeakerInterval } from './timeline';
 import type { TranscriptSegment } from './transcript';
 
@@ -183,13 +184,83 @@ function toTurn(
   };
 }
 
+/** Turns handed over by name ("Mike." … "Ryan."), and who spoke first. */
+export interface HandoffHints {
+  handoffs: readonly Handoff[];
+  /** Best guess for whoever spoke before the first name was called. */
+  opening: string | null;
+}
+
+function coveredByCaptions(
+  word: TimedWord,
+  intervals: readonly SpeakerInterval[],
+  options: AttributionOptions,
+): boolean {
+  const lag = options.lagMs.captions;
+  return intervals.some(
+    (i) => i.source === 'captions' && i.start <= word.end + lag && i.end >= word.start + lag,
+  );
+}
+
+/**
+ * Hand-offs beat Meet's speaking highlight (which can stick on one person),
+ * but not captions labels, which name the speaker of each line.
+ */
+function applyHandoffs(
+  guesses: WordGuess[],
+  intervals: readonly SpeakerInterval[],
+  hints: HandoffHints,
+  options: AttributionOptions,
+): void {
+  const first = hints.handoffs[0];
+  const handoffAt = (guess: WordGuess) => {
+    const mid = (guess.word.start + guess.word.end) / 2;
+    return hints.handoffs.find((h) => mid >= h.start && mid < h.end);
+  };
+  // If the highlight mostly disagrees with who was called on, it is wrong
+  // before the first call too.
+  let checked = 0;
+  let agreed = 0;
+  for (const guess of guesses) {
+    const h = handoffAt(guess);
+    if (!h || guess.speaker === null || coveredByCaptions(guess.word, intervals, options)) continue;
+    checked++;
+    if (guess.speaker === h.speaker) agreed++;
+  }
+  const highlightWrong = checked > 0 && agreed / checked < 0.5;
+
+  for (const guess of guesses) {
+    if (coveredByCaptions(guess.word, intervals, options)) continue;
+    const handoff = handoffAt(guess);
+    const mid = (guess.word.start + guess.word.end) / 2;
+    if (handoff) {
+      guess.speaker = handoff.speaker;
+      guess.confidence = handoff.guessed ? 0.5 : 0.9;
+    } else if (!first || mid < first.start) {
+      if (highlightWrong) {
+        guess.speaker = hints.opening;
+        guess.confidence = hints.opening === null ? 0 : 0.5;
+      } else if (
+        hints.opening !== null &&
+        (guess.speaker === null || guess.confidence < options.uncertainBelow)
+      ) {
+        // A likely guess, left for you to confirm.
+        guess.speaker = hints.opening;
+        guess.confidence = 0.5;
+      }
+    }
+  }
+}
+
 /** Attributes the tab recording's words to Meet participants. */
 export function attributeTabWords(
   words: readonly TimedWord[],
   intervals: readonly SpeakerInterval[],
   options: AttributionOptions = DEFAULT_OPTIONS,
+  hints?: HandoffHints,
 ): Turn[] {
   const guesses: WordGuess[] = words.map((word) => ({ word, ...guessSpeaker(word, intervals, options) }));
+  if (hints) applyHandoffs(guesses, intervals, hints, options);
   smoothBlips(guesses);
 
   const turns: Turn[] = [];
@@ -288,9 +359,10 @@ export function buildTranscript(input: {
   selfName: string;
   idPrefix: string;
   options?: AttributionOptions;
+  handoffs?: HandoffHints;
 }): TranscriptSegment[] {
   const options = input.options ?? DEFAULT_OPTIONS;
-  const tab = attributeTabWords(input.tabWords, input.intervals, options);
+  const tab = attributeTabWords(input.tabWords, input.intervals, options, input.handoffs);
   const mic = removeEcho(attributeMicWords(input.micWords, input.selfName, options), input.tabWords);
   return [...tab, ...mic]
     .filter((t) => t.text !== '')

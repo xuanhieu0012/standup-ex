@@ -62,6 +62,8 @@ const CHATTER = new RegExp(
     String.raw`can (?:you|everyone|everybody|y'?all) hear me`,
     String.raw`(?:yes,? )?i'?m ready`,
     String.raw`sorry,? .*\b(?:wrong button|on mute|muted|go ahead)`,
+    String.raw`(?:i'?ll|i can|let me) (?:just )?(?:go (?:ahead|first)|start)(?: and| then)?`,
+    String.raw`do you mean .*`,
   ]
     .map((p) => `(?:${p})`)
     .join('|')

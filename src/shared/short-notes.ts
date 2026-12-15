@@ -20,8 +20,11 @@ const LEAD_INS: readonly (readonly [RegExp, string])[] = [
   [/^(?:yesterday|today|tomorrow|this (?:morning|afternoon)|last (?:week|friday))\b[,.]?\s*/i, ''],
   [/^(?:and|so|then|also|after that|now|okay|ok|mostly|primarily)\b[,]?\s*/i, ''],
   [/^(?:i|we)'?(?:m| am|'re| are) continuing (?:on |with )?/i, 'Continue '],
+  [/^continuing (?:on |with )?/i, 'Continue '],
+  [/^(?:i|we)(?:'ve| have)? got to /i, ''],
+  [/^\w+ or (?=\w+ing\b)/i, ''], // "discuss or continuing …": the speaker corrected themselves
   [
-    /^(?:i|we)(?: was| were| am|'m|'ve been| have been)? (?:primarily |mostly |just |also |still )?(?:working(?: primarily| mostly)? on|worked on|work on|doing (?:some )?work on|did|was doing|looking at|focused on)\s+/i,
+    /^(?:i|we)(?: was| were| am|'m|'ve been| have been)? (?:primarily |mostly |just |also |still )?(?:working(?: primarily| mostly)? on|worked on|work on|doing (?:some )?work on|did|was doing|looking at|focused on)(?:\s+|[\s,.]*$)/i,
     '',
   ],
   [/^(?:i|we)'?(?:m| am| are|'re) (?:going to|gonna) (?:go back to |try (?:and|to) )?/i, ''],
@@ -55,6 +58,14 @@ export function formatTickets(text: string, prefix: string): string {
     return digits.length >= 3 && digits.length <= 5 ? `${p}-${digits}` : match;
   });
   out = out.replace(new RegExp(`(?<![\\w-])(\\d{4,5})\\b`, 'g'), `${p}-$1`);
+  // "64.10", "6.3.07": a ticket read out in parts (but not "version 11.2.0").
+  out = out.replace(
+    /(?<!(?:version|\bv)\s?)(?<![\w.-])(\d{1,3}(?:\.\d{1,3}){1,2})(?![\w.]*\d)(?!\.\d)/gi,
+    (match, dotted: string) => {
+      const digits = dotted.replace(/\./g, '');
+      return digits.length >= 4 && digits.length <= 5 ? `${p}-${digits}` : match;
+    },
+  );
   return out;
 }
 
@@ -69,13 +80,14 @@ export function shortenItem(item: string, ticketPrefix = ''): string {
     changed = false;
     for (const [lead, replacement] of LEAD_INS) {
       const next = text.replace(lead, replacement);
-      if (next !== text && next.trim() !== '') {
+      if (next !== text) {
         text = next.trim();
         changed = true;
       }
     }
   }
   text = text.replace(/[\s.,;:!?-]+$/, '');
+  if (text === '') return ''; // only a lead-in: "Yesterday I worked on,"
   const words = text.split(' ');
   if (words.length > MAX_WORDS) text = `${words.slice(0, MAX_WORDS).join(' ')}…`;
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -94,6 +106,7 @@ function lowerFirst(item: string): string {
 
 function line(label: string, items: readonly string[], prefix: string): string {
   const short = items
+    .flatMap((i) => i.split(/,?\s+and then\s+/i)) // two points in one sentence
     .map((i) => shortenItem(i, prefix))
     .filter((i) => i !== '')
     .map((item, i) => (i === 0 ? item : lowerFirst(item)));

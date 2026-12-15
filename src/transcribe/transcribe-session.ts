@@ -1,5 +1,6 @@
 import { buildTranscript, type TimedWord } from '@/shared/attribution';
 import type { AudioStore, AudioTrack } from '@/shared/audio-store';
+import { findHandoffs, openingSpeaker } from '@/shared/handoffs';
 import type { CaptureSession } from '@/shared/session';
 import { SELF_LABEL } from '@/shared/sorter';
 import { trustedActivity } from '@/shared/timeline';
@@ -7,7 +8,7 @@ import type { TranscriptSegment } from '@/shared/transcript';
 import type { TranscribeProgress } from './client';
 import { isSilent } from './decode';
 import type { WhisperChunk, WhisperModelId } from './models';
-import { chunksToWords } from './words';
+import { chunksToWords, collapseRepeats } from './words';
 
 export interface TranscribeDeps {
   store: AudioStore;
@@ -23,15 +24,17 @@ export type SessionProgress = TranscribeProgress & { track: AudioTrack };
 
 /**
  * Transcribes a session's recording (meeting tab, then your mic) and names
- * the speakers from the Meet timeline. Your mic is always you ("You", shown
- * as your name in the notes).
+ * the speakers: from names called out between updates ("Mike." … "Ryan."),
+ * captions labels and Meet's speaking highlight. Your mic is always you
+ * ("You", shown as your name in the notes).
  */
 export async function transcribeSession(
   session: CaptureSession,
   model: WhisperModelId,
   deps: TranscribeDeps,
   onProgress: (progress: SessionProgress) => void,
-): Promise<{ segments: TranscriptSegment[]; indicatorIgnored: boolean }> {
+  userName = '',
+): Promise<{ segments: TranscriptSegment[]; indicatorIgnored: boolean; handoffs: number }> {
   const audio = session.audio;
   if (!audio) throw new Error('This session has no recording.');
 
@@ -43,10 +46,13 @@ export async function transcribeSession(
     const chunks = await deps.transcribe(samples, model, (progress) => {
       onProgress({ ...progress, track });
     });
-    return chunksToWords(chunks, audio.startedAt);
+    return collapseRepeats(chunksToWords(chunks, audio.startedAt));
   };
 
-  const tabWords = await words('tab');
+  const heard = await words('tab');
+  const { handoffs, callWords } = findHandoffs(heard, session.participants, userName);
+  // "Mike." is the host calling the next person, not part of anyone's update.
+  const tabWords = heard.filter((_, i) => !callWords.has(i));
   const micWords = audio.micIncluded ? await words('mic') : [];
   const { intervals, indicatorIgnored } = trustedActivity(
     session.activity,
@@ -58,6 +64,7 @@ export async function transcribeSession(
     intervals,
     selfName: SELF_LABEL,
     idPrefix: `${session.id}-audio`,
+    handoffs: { handoffs, opening: openingSpeaker(handoffs, session.participants) },
   });
-  return { segments, indicatorIgnored };
+  return { segments, indicatorIgnored, handoffs: handoffs.length };
 }
