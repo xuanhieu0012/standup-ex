@@ -1,18 +1,21 @@
 /**
  * Typed message protocol between extension contexts.
  *
- * Two kinds of message travel over `browser.runtime.sendMessage`:
+ * - Requests: the side panel or the Meet captions script asks the service
+ *   worker for something and awaits a `Response`. Declare a request in
+ *   `RequestMap`, give it a payload schema in `requestPayloadSchemas` and a
+ *   sender in `requestSources`; the compiler then requires a handler in the
+ *   service worker.
+ * - Events: the service worker announces a state change to the side panel.
+ *   Nobody replies. Declare one in `EventMap`.
+ * - Content commands: the service worker tells the captions script in a Meet
+ *   tab to start or stop (sent with tabs.sendMessage).
  *
- * - Requests: a UI context (side panel) asks the service worker for something
- *   and awaits a `Response`. Add a request by adding an entry to `RequestMap`
- *   and a payload validator to `requestPayloadValidators`; the compiler then
- *   requires a handler in the service worker.
- * - Events: the service worker announces a state change to whichever UI is
- *   listening. Nobody replies. Add one through `EventMap`.
- *
- * Messages arrive as `unknown`, so every receiver checks them with the guards
- * below before trusting their shape.
+ * Messages arrive as `unknown`; receivers validate them before use.
  */
+
+import { z } from 'zod';
+import { TranscriptSegmentSchema, type TranscriptSegment } from './transcript';
 
 /** What the service worker knows about the active tab of a browser window. */
 export type ActiveMeetTab =
@@ -20,14 +23,44 @@ export type ActiveMeetTab =
   | { kind: 'meet-home'; tabId: number }
   | { kind: 'meet-call'; tabId: number; meetingCode: string };
 
+const ActiveMeetTabSchema: z.ZodType<ActiveMeetTab> = z.discriminatedUnion(
+  'kind',
+  [
+    z.object({ kind: z.literal('no-meet') }),
+    z.object({ kind: z.literal('meet-home'), tabId: z.number() }),
+    z.object({
+      kind: z.literal('meet-call'),
+      tabId: z.number(),
+      meetingCode: z.string(),
+    }),
+  ],
+);
+
 // ---------------------------------------------------------------------------
-// Requests (side panel -> service worker)
+// Requests (to the service worker)
 // ---------------------------------------------------------------------------
 
 export interface RequestMap {
   'meet/get-active-tab': {
     payload: { windowId: number };
     response: ActiveMeetTab;
+  };
+  'capture/start': {
+    payload: { tabId: number };
+    response: { sessionId: string };
+  };
+  'capture/stop': {
+    payload: Record<string, never>;
+    response: { stopped: boolean };
+  };
+  'captions/update': {
+    payload: {
+      sessionId: string;
+      captionsDetected: boolean;
+      segments: TranscriptSegment[];
+    };
+    /** `active: false` tells the captions script to stop. */
+    response: { active: boolean };
   };
 }
 
@@ -53,6 +86,29 @@ export type WireResponse =
   | { ok: true; data: unknown }
   | { ok: false; error: string };
 
+/** Which context may send each request. */
+export type RequestSource = 'extension-page' | 'meet-tab';
+
+export const requestSources: Record<RequestType, RequestSource> = {
+  'meet/get-active-tab': 'extension-page',
+  'capture/start': 'extension-page',
+  'capture/stop': 'extension-page',
+  'captions/update': 'meet-tab',
+};
+
+const requestPayloadSchemas: {
+  [K in RequestType]: z.ZodType<RequestPayload<K>>;
+} = {
+  'meet/get-active-tab': z.object({ windowId: z.number().int() }),
+  'capture/start': z.object({ tabId: z.number().int() }),
+  'capture/stop': z.object({}).strict(),
+  'captions/update': z.object({
+    sessionId: z.string(),
+    captionsDetected: z.boolean(),
+    segments: z.array(TranscriptSegmentSchema).max(500),
+  }),
+};
+
 // ---------------------------------------------------------------------------
 // Events (service worker -> side panel)
 // ---------------------------------------------------------------------------
@@ -69,8 +125,31 @@ export interface ExtensionEvent<T extends EventType> {
   payload: EventMap[T];
 }
 
+const eventPayloadSchemas: { [K in EventType]: z.ZodType<EventMap[K]> } = {
+  'meet/active-tab-changed': z.object({
+    windowId: z.number().int(),
+    activeTab: ActiveMeetTabSchema,
+  }),
+};
+
 // ---------------------------------------------------------------------------
-// Constructors
+// Content commands (service worker -> captions script)
+// ---------------------------------------------------------------------------
+
+export interface ContentCommand {
+  channel: 'content-command';
+  type: 'start' | 'stop';
+  sessionId: string;
+}
+
+const ContentCommandSchema = z.object({
+  channel: z.literal('content-command'),
+  type: z.enum(['start', 'stop']),
+  sessionId: z.string(),
+});
+
+// ---------------------------------------------------------------------------
+// Constructors and guards
 // ---------------------------------------------------------------------------
 
 export function createRequest<T extends RequestType>(
@@ -87,50 +166,9 @@ export function createEvent<T extends EventType>(
   return { channel: 'event', type, payload };
 }
 
-// ---------------------------------------------------------------------------
-// Runtime validation
-// ---------------------------------------------------------------------------
-
-type Validator<T> = (value: unknown) => value is T;
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
-
-function isWindowId(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value);
-}
-
-function isActiveMeetTab(value: unknown): value is ActiveMeetTab {
-  if (!isRecord(value)) return false;
-  switch (value.kind) {
-    case 'no-meet':
-      return true;
-    case 'meet-home':
-      return typeof value.tabId === 'number';
-    case 'meet-call':
-      return (
-        typeof value.tabId === 'number' &&
-        typeof value.meetingCode === 'string'
-      );
-    default:
-      return false;
-  }
-}
-
-const requestPayloadValidators: {
-  [K in RequestType]: Validator<RequestPayload<K>>;
-} = {
-  'meet/get-active-tab': (p): p is RequestPayload<'meet/get-active-tab'> =>
-    isRecord(p) && isWindowId(p.windowId),
-};
-
-const eventPayloadValidators: {
-  [K in EventType]: Validator<EventMap[K]>;
-} = {
-  'meet/active-tab-changed': (p): p is EventMap['meet/active-tab-changed'] =>
-    isRecord(p) && isWindowId(p.windowId) && isActiveMeetTab(p.activeTab),
-};
 
 function hasKey<T extends object>(obj: T, key: unknown): key is keyof T {
   return typeof key === 'string' && Object.hasOwn(obj, key);
@@ -140,8 +178,8 @@ export function isRequest(message: unknown): message is AnyRequest {
   return (
     isRecord(message) &&
     message.channel === 'request' &&
-    hasKey(requestPayloadValidators, message.type) &&
-    requestPayloadValidators[message.type](message.payload)
+    hasKey(requestPayloadSchemas, message.type) &&
+    requestPayloadSchemas[message.type].safeParse(message.payload).success
   );
 }
 
@@ -150,13 +188,17 @@ export function isExtensionEvent<T extends EventType>(
   type: T,
   message: unknown,
 ): message is ExtensionEvent<T> {
-  const isPayload: Validator<EventMap[T]> = eventPayloadValidators[type];
+  const schema: z.ZodType<EventMap[T]> = eventPayloadSchemas[type];
   return (
     isRecord(message) &&
     message.channel === 'event' &&
     message.type === type &&
-    isPayload(message.payload)
+    schema.safeParse(message.payload).success
   );
+}
+
+export function isContentCommand(message: unknown): message is ContentCommand {
+  return ContentCommandSchema.safeParse(message).success;
 }
 
 /**

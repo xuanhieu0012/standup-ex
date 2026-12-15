@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createEvent,
   createRequest,
+  isContentCommand,
   isExtensionEvent,
   isRequest,
   isWireResponse,
@@ -25,8 +26,31 @@ describe('isRequest', () => {
     ['a prototype key as type', { channel: 'request', type: 'toString', payload: {} }],
     ['a missing payload', { channel: 'request', type: 'meet/get-active-tab' }],
     ['a bad windowId', { channel: 'request', type: 'meet/get-active-tab', payload: { windowId: '3' } }],
+    ['extra keys on capture/stop', { channel: 'request', type: 'capture/stop', payload: { x: 1 } }],
+    ['malformed segments', { channel: 'request', type: 'captions/update', payload: { sessionId: 's', captionsDetected: true, segments: [{ id: 1 }] } }],
   ])('rejects %s', (_label, message) => {
     expect(isRequest(message)).toBe(false);
+  });
+});
+
+describe('isRequest: captions/update', () => {
+  it('accepts a well-formed caption update', () => {
+    expect(
+      isRequest(
+        createRequest('captions/update', {
+          sessionId: 's',
+          captionsDetected: true,
+          segments: [{ id: 'a', speaker: 'Ana', text: 'hi', startedAt: 1 }],
+        }),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('isContentCommand', () => {
+  it('accepts start/stop commands only', () => {
+    expect(isContentCommand({ channel: 'content-command', type: 'stop', sessionId: 's' })).toBe(true);
+    expect(isContentCommand({ channel: 'content-command', type: 'pause', sessionId: 's' })).toBe(false);
   });
 });
 

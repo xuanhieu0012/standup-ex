@@ -1,29 +1,37 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRequest } from '@/shared/messages';
-import { createRequestHandler } from './request-handler';
+import { createRequestHandler, type RequestHandlers } from './request-handler';
+
+function handlers(overrides: Partial<RequestHandlers> = {}): RequestHandlers {
+  const unused = () => Promise.reject(new Error('unused'));
+  return {
+    'meet/get-active-tab': unused,
+    'capture/start': unused,
+    'capture/stop': unused,
+    'captions/update': unused,
+    ...overrides,
+  };
+}
 
 describe('createRequestHandler', () => {
-  it('routes a request to its handler and wraps the result', async () => {
-    const getActiveTab = vi
-      .fn()
-      .mockResolvedValue({ kind: 'meet-home', tabId: 1 });
-    const handle = createRequestHandler({ 'meet/get-active-tab': getActiveTab });
+  it('routes a request with its context to its handler', async () => {
+    const start = vi.fn().mockResolvedValue({ sessionId: 's' });
+    const handle = createRequestHandler(handlers({ 'capture/start': start }));
 
-    const response = await handle(
-      createRequest('meet/get-active-tab', { windowId: 5 }),
-    );
+    const response = await handle(createRequest('capture/start', { tabId: 5 }), { meetTabId: undefined });
 
-    expect(getActiveTab).toHaveBeenCalledWith({ windowId: 5 });
-    expect(response).toEqual({ ok: true, data: { kind: 'meet-home', tabId: 1 } });
+    expect(start).toHaveBeenCalledWith({ tabId: 5 }, { meetTabId: undefined });
+    expect(response).toEqual({ ok: true, data: { sessionId: 's' } });
   });
 
-  it('turns a thrown error into an error response', async () => {
-    const handle = createRequestHandler({
-      'meet/get-active-tab': () => Promise.reject(new Error('No such window')),
+  it('turns a thrown error into an error response via describeError', async () => {
+    const handle = createRequestHandler(
+      handlers({ 'capture/stop': () => Promise.reject(new Error('internal detail')) }),
+      () => 'Friendly message',
+    );
+    await expect(handle(createRequest('capture/stop', {}), {})).resolves.toEqual({
+      ok: false,
+      error: 'Friendly message',
     });
-
-    await expect(
-      handle(createRequest('meet/get-active-tab', { windowId: 5 })),
-    ).resolves.toEqual({ ok: false, error: 'No such window' });
   });
 });
