@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeIntervals, SpeakingTracker } from './timeline';
+import { mergeIntervals, SpeakingTracker, trustedActivity } from './timeline';
 
 describe('SpeakingTracker', () => {
   it('turns snapshots into intervals and reports ongoing ones', () => {
@@ -41,5 +41,21 @@ describe('mergeIntervals', () => {
       'indicator:Ben:50-300',
       'indicator:Ana:900-1000',
     ]);
+  });
+});
+
+describe('trustedActivity', () => {
+  const ind = (speaker: string, start: number, end: number) => ({ speaker, start, end, source: 'indicator' as const });
+  const cap = { speaker: 'Ana', start: 0, end: 100, source: 'captions' as const };
+
+  it('drops a highlight stuck on one person', () => {
+    const result = trustedActivity([ind('Robert', 0, 90_000), ind('Ana', 0, 5000), cap], 6);
+    expect(result).toEqual({ intervals: [cap], indicatorIgnored: true });
+  });
+
+  it('keeps a believable timeline, and any 1:1 call', () => {
+    const fair = [ind('Robert', 0, 30_000), ind('Ana', 30_000, 60_000), ind('Ben', 60_000, 80_000)];
+    expect(trustedActivity(fair, 3).indicatorIgnored).toBe(false);
+    expect(trustedActivity([ind('Robert', 0, 90_000)], 1).indicatorIgnored).toBe(false);
   });
 });

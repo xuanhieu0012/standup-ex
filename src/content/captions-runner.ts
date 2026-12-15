@@ -2,7 +2,7 @@ import type { RequestPayload, ResponseData } from '@/shared/messages';
 import { SpeakingTracker, type SpeakerInterval } from '@/shared/timeline';
 import type { TranscriptSegment } from '@/shared/transcript';
 import { CaptionTracker, findCaptionsRegion, readCaptionBlocks } from './captions';
-import { readActiveSpeakers, readParticipants } from './speakers';
+import { SpeakingDetector, readParticipants } from './speakers';
 
 export type SendUpdate = (
   payload: RequestPayload<'captions/update'>,
@@ -23,6 +23,7 @@ export class CaptionsRunner {
   private sessionId: string | null = null;
   private tracker: CaptionTracker | null = null;
   private observer: MutationObserver | null = null;
+  private detector: SpeakingDetector | null = null;
   private pending = new Map<string, TranscriptSegment>();
   private captionsDetected = false;
   private scanTimer: ReturnType<typeof setTimeout> | undefined;
@@ -63,6 +64,8 @@ export class CaptionsRunner {
     this.flushTimer = setInterval(() => void this.flush(), FLUSH_INTERVAL_MS);
     this.indicator = new SpeakingTracker('indicator');
     this.captionActivity = new SpeakingTracker('captions');
+    this.detector = new SpeakingDetector(this.doc, this.now);
+    this.detector.start();
     this.sampleTimer = setInterval(() => {
       this.sampleSpeakers();
     }, SPEAKER_SAMPLE_MS);
@@ -84,6 +87,8 @@ export class CaptionsRunner {
     clearTimeout(this.scanTimer);
     clearInterval(this.flushTimer);
     clearInterval(this.sampleTimer);
+    this.detector?.stop();
+    this.detector = null;
     this.observer = null;
     this.tracker = null;
     this.sessionId = null;
@@ -113,7 +118,7 @@ export class CaptionsRunner {
   sampleSpeakers(): void {
     if (!this.tracker) return;
     const now = this.now();
-    this.indicator.sample(readActiveSpeakers(this.doc), now);
+    this.indicator.sample(this.detector?.activeSpeakers() ?? [], now);
     this.captionActivity.sample([...this.captionSpeakers], now);
     this.captionSpeakers.clear();
     for (const name of readParticipants(this.doc)) this.participants.add(name);

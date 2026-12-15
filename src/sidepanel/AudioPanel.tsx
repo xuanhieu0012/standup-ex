@@ -69,6 +69,7 @@ export function AudioPanel({
   const urls = useTrackUrls(audio?.recordingId ?? null, done);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const client = useRef<WhisperClient | null>(null);
   const model: WhisperModelId = isWhisperModelId(settings.whisperModel)
     ? settings.whisperModel
@@ -92,7 +93,8 @@ export function AudioPanel({
     try {
       client.current ??= new WhisperClient();
       const whisper = client.current;
-      const segments = await transcribeSession(
+      setNotice(null);
+      const { segments, indicatorIgnored } = await transcribeSession(
         session,
         model,
         {
@@ -106,6 +108,14 @@ export function AudioPanel({
       );
       await updateSession((s) => (s.id === session.id ? { ...s, segments } : s));
       if (segments.length === 0) setError('No speech found in the recording.');
+      if (indicatorIgnored) {
+        setNotice(
+          'Meet’s speaker highlight looked wrong (it stayed on one person), so it was not used for names.' +
+            (session.captionsDetected === true
+              ? ' Names come from captions where they were shown.'
+              : ' Turn on captions in Meet next time for reliable names.'),
+        );
+      }
     } catch (e: unknown) {
       setError(`Transcription failed: ${errorMessage(e)}`);
     } finally {
@@ -183,6 +193,17 @@ export function AudioPanel({
             <p className="muted">
               The speech model downloads once from Hugging Face; the audio
               never leaves your computer.
+            </p>
+          )}
+          {!progress && notice && (
+            <p className="callout callout--warn" role="status">
+              {notice}
+            </p>
+          )}
+          {!progress && session.captionsDetected !== true && !transcribed && (
+            <p className="muted">
+              Captions were off, so names are guessed from Meet’s speaker
+              highlight. With captions on, names come from the caption labels.
             </p>
           )}
           {!progress && uncertain > 0 && (

@@ -2,6 +2,7 @@ import { buildTranscript, type TimedWord } from '@/shared/attribution';
 import type { AudioStore, AudioTrack } from '@/shared/audio-store';
 import type { CaptureSession } from '@/shared/session';
 import { SELF_LABEL } from '@/shared/sorter';
+import { trustedActivity } from '@/shared/timeline';
 import type { TranscriptSegment } from '@/shared/transcript';
 import type { TranscribeProgress } from './client';
 import { isSilent } from './decode';
@@ -30,7 +31,7 @@ export async function transcribeSession(
   model: WhisperModelId,
   deps: TranscribeDeps,
   onProgress: (progress: SessionProgress) => void,
-): Promise<TranscriptSegment[]> {
+): Promise<{ segments: TranscriptSegment[]; indicatorIgnored: boolean }> {
   const audio = session.audio;
   if (!audio) throw new Error('This session has no recording.');
 
@@ -47,11 +48,16 @@ export async function transcribeSession(
 
   const tabWords = await words('tab');
   const micWords = audio.micIncluded ? await words('mic') : [];
-  return buildTranscript({
+  const { intervals, indicatorIgnored } = trustedActivity(
+    session.activity,
+    session.participants.length,
+  );
+  const segments = buildTranscript({
     tabWords,
     micWords,
-    intervals: session.activity,
+    intervals,
     selfName: SELF_LABEL,
     idPrefix: `${session.id}-audio`,
   });
+  return { segments, indicatorIgnored };
 }

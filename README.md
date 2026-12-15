@@ -17,7 +17,10 @@ Meet standup into **Yesterday / Today / Blockers notes for each team member**.
    card per person with Yesterday, Today and Blockers.
 4. **Stop capture** when the standup ends. Fix the transcript if needed
    (**Edit**), or skip capturing and **paste a transcript** instead.
-5. Use the notes as they are (**Copy Markdown**), or polish the wording in an
+5. **Copy short notes** gives the format teams post (first names, one
+   "Yesterday: …" and "Today: …" line each, ticket numbers like INT-6474 if
+   you set a **Ticket prefix** in Settings). Or use the notes as they are
+   (**Copy Markdown**), or polish the wording in an
    AI chat you already use. **Open in ChatGPT** or **Open in Claude** opens a
    new chat with a rewrite prompt, the notes and the transcript already
    filled in. **Copy prompt** copies the same text for any other assistant.
@@ -197,11 +200,10 @@ npm run check      # typecheck (strict) + ESLint (strictTypeChecked) + Vitest
 - Pre-filling ChatGPT and Claude uses their `?q=` link, which those sites
   support but may change. The prompt is always copied too, so pasting
   (Ctrl+V or ⌘V) still works.
-- **Audio mode's speaker names come from Meet's highlight**, whose markup is
-  also undocumented: its selectors are in `SPEAKER_SELECTORS`
-  (`src/content/speakers.ts`) and were not checked against live Meet. If the
-  highlight isn't found, names come from captions (if on), else lines are
-  marked uncertain for you to fix. Two people talking at once, or someone
+- **In audio mode, turn on captions for reliable names.** Without them,
+  names come from watching which video tile Meet animates as speaking
+  (`src/content/speakers.ts`). If that looks wrong (one person "speaking"
+  most of the meeting), it is ignored and lines are left for you to name. Two people talking at once, or someone
   speaking in a muted tile, can get the wrong name.
 - Transcribing on the CPU can take several minutes for a long standup with
   the larger models; WebGPU is faster, and **Fast (tiny)** is quickest. Whisper models here are English-only.

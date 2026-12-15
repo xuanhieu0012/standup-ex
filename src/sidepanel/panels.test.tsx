@@ -55,7 +55,7 @@ describe('CapturePanel', () => {
 
 describe('NotesPanel', () => {
   it('explains what will appear before anyone has spoken', () => {
-    render(<NotesPanel session={null} settings={{ userName: '', whisperModel: 'Xenova/whisper-base.en' }} />);
+    render(<NotesPanel session={null} settings={{ userName: '', whisperModel: 'Xenova/whisper-base.en', ticketPrefix: '' }} />);
     expect(screen.getByText(/Notes appear here/)).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });
@@ -69,7 +69,7 @@ describe('NotesPanel', () => {
             { id: 'b', speaker: 'You', text: 'Today I will deploy billing.', startedAt: 1 },
           ],
         })}
-        settings={{ userName: 'Sam', whisperModel: 'Xenova/whisper-base.en' }}
+        settings={{ userName: 'Sam', whisperModel: 'Xenova/whisper-base.en', ticketPrefix: '' }}
       />,
     );
     expect(screen.getByRole('heading', { name: 'Ana' })).toBeTruthy();
@@ -87,7 +87,7 @@ describe('NotesPanel', () => {
           status: 'capturing',
           segments: [{ id: 'a', speaker: 'Ana', text: 'Today tests.', startedAt: 0 }],
         })}
-        settings={{ userName: '', whisperModel: 'Xenova/whisper-base.en' }}
+        settings={{ userName: '', whisperModel: 'Xenova/whisper-base.en', ticketPrefix: '' }}
       />,
     );
     expect(screen.getByText('Updating live')).toBeTruthy();

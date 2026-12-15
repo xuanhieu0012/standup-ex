@@ -9,11 +9,16 @@ import { errorMessage } from './format';
  */
 export function SettingsPanel({ settings }: { settings: Settings }) {
   const [userName, setUserName] = useState(settings.userName);
+  const [ticketPrefix, setTicketPrefix] = useState(settings.ticketPrefix);
   const [status, setStatus] = useState<string | null>(null);
 
   async function save() {
     try {
-      await saveSettings({ ...settings, userName: userName.trim() });
+      await saveSettings({
+        ...settings,
+        userName: userName.trim(),
+        ticketPrefix: ticketPrefix.trim().toUpperCase(),
+      });
       setStatus('Saved');
     } catch (e: unknown) {
       setStatus(errorMessage(e));
@@ -45,8 +50,26 @@ export function SettingsPanel({ settings }: { settings: Settings }) {
         <p className="muted">
           Meet labels your own captions “You”; this name replaces it in the notes.
         </p>
+        <label htmlFor="ticket-prefix">Ticket prefix (optional)</label>
+        <input
+          id="ticket-prefix"
+          type="text"
+          placeholder="e.g. INT"
+          value={ticketPrefix}
+          onChange={(e) => {
+            setTicketPrefix(e.target.value);
+            setStatus(null);
+          }}
+        />
+        <p className="muted">
+          In short notes, spoken ticket numbers like “6474” become INT-6474.
+        </p>
         <div className="controls">
-          <button type="submit" className="button--primary" disabled={userName === settings.userName}>
+          <button
+            type="submit"
+            className="button--primary"
+            disabled={userName === settings.userName && ticketPrefix === settings.ticketPrefix}
+          >
             Save
           </button>
           {status && <span className="muted" role="status">{status}</span>}

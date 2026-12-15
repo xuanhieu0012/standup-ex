@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { buildRewritePrompt, notesToMarkdown, type MemberUpdate } from '@/shared/notes';
 import type { CaptureSession, Settings } from '@/shared/session';
+import { notesToShortText } from '@/shared/short-notes';
 import { sortTranscript } from '@/shared/sorter';
 import { formatTranscript } from '@/shared/transcript';
 import { CHAT_APPS, openInChat, type ChatApp } from './chat';
@@ -77,7 +78,12 @@ export function NotesPanel({
         ? { ...s, speaker: settings.userName.trim() }
         : s,
     );
-    return buildRewritePrompt(notes, title, formatTranscript(named, session.startedAt));
+    return buildRewritePrompt(
+      notes,
+      title,
+      formatTranscript(named, session.startedAt),
+      settings.ticketPrefix,
+    );
   }
 
   async function act(action: () => Promise<string>) {
@@ -110,11 +116,26 @@ export function NotesPanel({
         ))}
       </div>
 
+      <div className="controls controls--wrap">
+        <button
+          type="button"
+          className="button--primary"
+          onClick={() =>
+            void act(async () => {
+              await navigator.clipboard.writeText(notesToShortText(notes, settings.ticketPrefix));
+              return 'Short notes copied (Name / Yesterday / Today).';
+            })
+          }
+        >
+          Copy short notes
+        </button>
+      </div>
+
       <h3 className="subheading">Polish the wording</h3>
       <p className="muted">
-        Sorted by keywords, in each person’s own words. To clean them up, open
-        them in an AI chat you already use, with a rewrite prompt and the
-        transcript included.
+        Sorted by keywords, in each person’s own words. For tidier short notes,
+        open them in an AI chat you already use: the prompt asks for the same
+        Name / Yesterday / Today format, with the transcript included.
       </p>
       <div className="controls controls--wrap">
         <button type="button" className="button--primary" onClick={() => void openIn('chatgpt')}>

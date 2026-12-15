@@ -1,27 +1,31 @@
 /**
- * Reads who is in the call and who Meet marks as speaking, from the page.
+ * Reads who is in the call and who is speaking, from Meet's page.
  *
- * Meet has no API for this and its markup is obfuscated, so every Meet-specific
- * selector is kept here. Update SPEAKER_SELECTORS when Meet changes. Nothing
- * here analyses video: it only reads the page's elements.
+ * Meet has no API for this and its class names are obfuscated and change, so
+ * speaking is detected by behaviour, not by class names: Meet animates the
+ * speaking person's tile (outline, sound bars), which shows up as a stream of
+ * attribute changes inside that tile. Video frames don't change the page, so
+ * a quiet tile has none. Nothing here analyses video or audio.
  */
 
+import { cleanName } from '@/shared/names';
+
 export const SPEAKER_SELECTORS = {
-  /** One element per participant tile. */
+  /** Elements that belong to one participant, all with the same id value. */
   tile: ['[data-participant-id]', '[data-requested-participant-id]'],
   /** The participant's display name inside a tile. */
   name: ['[data-self-name]', '.zWGUib', '.XEazBc', '.dwSJ2e', '.notranslate'],
-  /**
-   * Present inside a tile only while that person is speaking (the animated
-   * outline / sound bars). Best known guesses; verify against live Meet.
-   */
-  speaking: ['[data-is-speaking="true"]', '.IisKdb.GF8M7d', '.kssMZb', '.oZRSLe'],
+  /** An explicit speaking flag, if Meet ever exposes one. */
+  speaking: ['[data-is-speaking="true"]'],
 } as const;
 
 /** Labels Meet uses for your own tile; your voice comes from the mic instead. */
 const SELF_LABELS = new Set(['you', '(you)']);
-
 const MAX_NAME_LENGTH = 60;
+/** A tile counts as speaking for this long after its last animation change. */
+const SPEAKING_HOLD_MS = 500;
+
+const TILE_SELECTOR = SPEAKER_SELECTORS.tile.join(',');
 
 function first(root: ParentNode, selectors: readonly string[]): Element | null {
   for (const selector of selectors) {
@@ -31,45 +35,107 @@ function first(root: ParentNode, selectors: readonly string[]): Element | null {
   return null;
 }
 
-function tiles(doc: ParentNode): Element[] {
-  for (const selector of SPEAKER_SELECTORS.tile) {
-    const found = [...doc.querySelectorAll(selector)];
-    if (found.length > 0) return found;
+function tileId(el: Element): string | null {
+  for (const attr of ['data-participant-id', 'data-requested-participant-id']) {
+    const value = el.getAttribute(attr);
+    if (value) return value;
   }
-  return [];
+  return null;
 }
 
-function tileName(tile: Element): string | null {
-  const el = first(tile, SPEAKER_SELECTORS.name);
-  const raw = (el?.getAttribute('data-self-name') ?? el?.textContent ?? '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (raw === '' || raw.length > MAX_NAME_LENGTH) return null;
-  return raw;
+interface Participant {
+  id: string;
+  name: string;
+  self: boolean;
+  elements: Element[];
 }
 
-function isSelf(tile: Element, name: string): boolean {
-  return tile.querySelector('[data-self-name]') !== null || SELF_LABELS.has(name.toLowerCase());
+/**
+ * Participants on the page, one per id (Meet puts the same id on several
+ * nested elements, and on the people list).
+ */
+export function readParticipantTiles(doc: ParentNode): Participant[] {
+  const byId = new Map<string, Element[]>();
+  for (const el of doc.querySelectorAll(TILE_SELECTOR)) {
+    const id = tileId(el);
+    if (id === null) continue;
+    byId.set(id, [...(byId.get(id) ?? []), el]);
+  }
+  const participants: Participant[] = [];
+  for (const [id, elements] of byId) {
+    let name: string | null = null;
+    let self = false;
+    for (const el of elements) {
+      if (el.querySelector('[data-self-name]') || el.matches('[data-self-name]')) self = true;
+      if (name !== null) continue;
+      const nameEl = first(el, SPEAKER_SELECTORS.name);
+      const raw = cleanName(nameEl?.getAttribute('data-self-name') ?? nameEl?.textContent);
+      if (raw !== '' && raw.length <= MAX_NAME_LENGTH) name = raw;
+    }
+    if (name === null) continue;
+    if (SELF_LABELS.has(name.toLowerCase())) self = true;
+    participants.push({ id, name, self, elements });
+  }
+  return participants;
 }
 
-/** Names of the other participants visible in the call. */
+/** Names of the other participants in the call. */
 export function readParticipants(doc: ParentNode): string[] {
-  const names = new Set<string>();
-  for (const tile of tiles(doc)) {
-    const name = tileName(tile);
-    if (name && !isSelf(tile, name)) names.add(name);
-  }
-  return [...names];
+  return [...new Set(readParticipantTiles(doc).filter((p) => !p.self).map((p) => p.name))];
 }
 
-/** Names of the other participants Meet currently marks as speaking. */
-export function readActiveSpeakers(doc: ParentNode): string[] {
-  const speaking = new Set<string>();
-  const speakingSelector = SPEAKER_SELECTORS.speaking.join(',');
-  for (const tile of tiles(doc)) {
-    if (!tile.querySelector(speakingSelector) && !tile.matches(speakingSelector)) continue;
-    const name = tileName(tile);
-    if (name && !isSelf(tile, name)) speaking.add(name);
+/**
+ * Watches tiles for the animation Meet shows on whoever is speaking.
+ * `activeSpeakers` gives the other participants speaking now.
+ */
+export class SpeakingDetector {
+  private readonly lastChange = new Map<string, number>();
+  private observer: MutationObserver | null = null;
+
+  constructor(
+    private readonly doc: Document,
+    private readonly now: () => number,
+  ) {}
+
+  start(): void {
+    this.stop();
+    this.observer = new MutationObserver((records) => {
+      const time = this.now();
+      for (const record of records) {
+        const target = record.target;
+        if (!(target instanceof Element)) continue;
+        // Media elements change for reasons that have nothing to do with speech.
+        if (target.closest('video, canvas, img')) continue;
+        const tile = target.closest(TILE_SELECTOR);
+        const id = tile ? tileId(tile) : null;
+        if (id !== null) this.lastChange.set(id, time);
+      }
+    });
+    this.observer.observe(this.doc.body, {
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-is-speaking'],
+      subtree: true,
+    });
   }
-  return [...speaking];
+
+  stop(): void {
+    this.observer?.disconnect();
+    this.observer = null;
+    this.lastChange.clear();
+  }
+
+  activeSpeakers(): string[] {
+    const participants = readParticipantTiles(this.doc);
+    const time = this.now();
+    const flag = SPEAKER_SELECTORS.speaking.join(',');
+    const speaking = participants.filter((p) => {
+      const changed = this.lastChange.get(p.id);
+      const animating = changed !== undefined && time - changed <= SPEAKING_HOLD_MS;
+      const flagged = p.elements.some((el) => el.matches(flag) || el.querySelector(flag) !== null);
+      return animating || flagged;
+    });
+    // Everyone "speaking" at once is a layout change, not speech.
+    if (participants.length > 1 && speaking.length >= participants.length) return [];
+    return [...new Set(speaking.filter((p) => !p.self).map((p) => p.name))];
+  }
 }

@@ -86,9 +86,10 @@ export function CapturePanel({
             </p>
           )}
           {session.captionsDetected === false && session.mode === 'audio' && (
-            <p className="muted">
-              Tip: turning on captions in Meet (<kbd>c</kbd>) helps put the
-              right names on what people said.
+            <p className="callout callout--warn" role="status">
+              Turn on captions in Meet (CC button or <kbd>c</kbd>): Standup AI
+              uses the caption labels to tell who is speaking. Without them,
+              names are a guess.
             </p>
           )}
           {session.captionsDetected === null && (
@@ -150,8 +151,9 @@ export function CapturePanel({
             <>
               <p className="muted">
                 Records the Meet tab’s audio, then runs Whisper on this device
-                to transcribe it. Names come from Meet’s speaker highlight and
-                captions; you can fix any it isn’t sure about. Chrome shows
+                to transcribe it. Turn on Meet’s captions too: they tell
+                Standup AI who is speaking. You can fix any name it isn’t sure
+                about. Chrome shows
                 that the tab is being recorded.
               </p>
               <label className="checkbox">

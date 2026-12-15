@@ -10,6 +10,7 @@
  *    Yesterday). Before any cue, pieces are Unsorted.
  */
 
+import { cleanName } from './names';
 import type { MemberUpdate, StandupNotes } from './notes';
 import type { TranscriptSegment } from './transcript';
 
@@ -35,7 +36,7 @@ const CUES: readonly (readonly [Section, RegExp])[] = [
   ],
   [
     'today',
-    /\b(i'?m going to|i am going to|i'?ll|i will|i'?m planning|i plan to|next i|i'?m (?:working|picking up|starting))\b/i,
+    /\b(i'?m going to|i am going to|i'?m gonna|i'?ll|i will|i'?m planning|i plan to|next i|i need to|i have to|i'?m (?:working|picking up|starting|continuing|looking at)|(?:i'?m |going to |gonna )?continu(?:e|ing) (?:on|with|to|working))\b/i,
   ],
 ];
 
@@ -45,6 +46,35 @@ const NO_BLOCKERS =
 
 const FILLER = /\b(?:um+|uh+|erm|hmm+)\b[,.]?\s*/gi;
 const LEADING_JOINERS = /^(?:(?:and|so|then|also|but|okay|ok|well|yeah|right)\b[,\s]*)+/i;
+
+/**
+ * Meeting chatter, not part of anyone's update: sign-offs, mic checks,
+ * "thank you". Matched against a whole item.
+ */
+const CHATTER = new RegExp(
+  [
+    String.raw`(?:(?:yes|yeah|yep|ok(?:ay)?|good|great|cool|nice|thanks?|thank you)[\s,!.]*)+`,
+    String.raw`(?:and )?that'?s (?:all|it)(?: for me| from me)?`,
+    String.raw`(?:that'?s )?it for me`,
+    String.raw`never ?mind`,
+    String.raw`we'?ll see`,
+    String.raw`am i audible`,
+    String.raw`can (?:you|everyone|everybody|y'?all) hear me`,
+    String.raw`(?:yes,? )?i'?m ready`,
+    String.raw`sorry,? .*\b(?:wrong button|on mute|muted|go ahead)`,
+  ]
+    .map((p) => `(?:${p})`)
+    .join('|')
+    .replace(/^/, '^(?:')
+    .concat(')[.!?]*$'),
+  'i',
+);
+
+/**
+ * Ends of a sentence that can't really end there ("…a discussion with."):
+ * speech-to-text cut it, and a one-word piece after it belongs to it.
+ */
+const DANGLING = /\b(?:with|to|on|for|of|about|and|or|the|a|an|in|at|from|by|into|is|was|that)[.,]?$/i;
 
 /** Meet's caption label for the person running the extension (English UI). */
 export const SELF_LABEL = 'You';
@@ -67,6 +97,8 @@ function cleanItem(text: string): string {
     .replace(LEADING_JOINERS, '')
     .replace(/[\s,;:-]+$/, '')
     .trim();
+  // Punctuation alone ("."), left over from speech-to-text, is not an item.
+  if (!/[\p{L}\p{N}]/u.test(cleaned)) return '';
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
 
@@ -149,9 +181,26 @@ function sortPieces(name: string, pieces: readonly string[]): MemberUpdate {
       current = null;
       continue;
     }
-    if (cue !== null) current = cue;
     const item = cleanItem(piece);
-    if (item === '') continue;
+    if (item === '' || CHATTER.test(item)) continue;
+
+    if (item.split(/\s+/).length === 1) {
+      // A lone "Today." just announces the section.
+      if (cue !== null) {
+        current = cue;
+        continue;
+      }
+      // "…a discussion with." + "Nicole.": finish the cut-off sentence.
+      const list = current === null ? member.unsorted : member[current];
+      const last = list.at(-1);
+      if (last !== undefined && DANGLING.test(last)) {
+        list[list.length - 1] = `${last.replace(/[.,]$/, '')} ${item}`;
+      }
+      // Otherwise a stray word ("Mike." handing over, "Roger."): drop it.
+      continue;
+    }
+
+    if (cue !== null) current = cue;
     if (current === null) member.unsorted.push(item);
     else member[current].push(item);
   }
@@ -170,8 +219,8 @@ export function sortTranscript(
   const name = userName.trim();
   const said = new Map<string, string[]>();
   for (const segment of segments) {
-    const speaker =
-      segment.speaker === SELF_LABEL && name !== '' ? name : segment.speaker;
+    const label = cleanName(segment.speaker);
+    const speaker = label === SELF_LABEL && name !== '' ? name : label;
     const text = segment.text.trim();
     if (text === '') continue;
     const parts = said.get(speaker) ?? [];

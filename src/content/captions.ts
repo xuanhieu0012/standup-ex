@@ -14,6 +14,7 @@
  * one growing segment.
  */
 
+import { cleanName } from '@/shared/names';
 import type { TranscriptSegment } from '@/shared/transcript';
 
 export const CAPTION_SELECTORS = {
@@ -91,7 +92,14 @@ function readKnownBlocks(region: Element): CaptionBlock[] {
     if (!block || block === region || seen.has(block)) continue;
     seen.add(block);
 
-    const speaker = normalise(speakerEl.textContent);
+    // The innermost name element: an outer one may hold the name twice.
+    let nameEl = speakerEl;
+    let inner = nameEl.querySelector(speakerSelector);
+    while (inner) {
+      nameEl = inner;
+      inner = nameEl.querySelector(speakerSelector);
+    }
+    const speaker = cleanName(nameEl.textContent);
     const text = normalise(
       [...block.querySelectorAll(textSelector)]
         .map((el) => el.textContent)
@@ -117,7 +125,7 @@ function readStructuralBlocks(region: Element): CaptionBlock[] {
     const leaves = textLeaves(child);
     const [first, ...rest] = leaves;
     if (!first || rest.length === 0) continue;
-    const speaker = ownText(first);
+    const speaker = cleanName(ownText(first));
     if (speaker.length > MAX_SPEAKER_LENGTH) continue;
     const text = normalise(rest.map(ownText).join(' '));
     blocks.push({ element: child, speaker, text });

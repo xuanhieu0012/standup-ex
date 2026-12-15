@@ -48,7 +48,7 @@ describe('transcribeSession', () => {
       );
     });
 
-    const segments = await transcribeSession(
+    const { segments } = await transcribeSession(
       session,
       'Xenova/whisper-tiny.en',
       { store, decode: () => Promise.resolve(loud), transcribe },

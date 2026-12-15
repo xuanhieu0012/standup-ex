@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRewritePrompt, notesToMarkdown, REWRITE_INSTRUCTIONS } from './notes';
+import { buildRewritePrompt, notesToMarkdown, rewriteInstructions } from './notes';
 
 const NOTES = {
   members: [
@@ -29,10 +29,18 @@ describe('notesToMarkdown', () => {
 describe('buildRewritePrompt', () => {
   it('puts instructions, notes and transcript in that order', () => {
     const prompt = buildRewritePrompt(NOTES, 'Standup', '[00:01] Ana: hi');
-    expect(prompt.startsWith(REWRITE_INSTRUCTIONS)).toBe(true);
+    expect(prompt.startsWith(rewriteInstructions())).toBe(true);
     const notesAt = prompt.indexOf('--- NOTES ---\n# Standup');
     const transcriptAt = prompt.indexOf('--- TRANSCRIPT ---\n[00:01] Ana: hi');
     expect(notesAt).toBeGreaterThan(0);
     expect(transcriptAt).toBeGreaterThan(notesAt);
+  });
+});
+
+describe('rewriteInstructions', () => {
+  it('asks for the short format and the ticket prefix', () => {
+    const text = rewriteInstructions('int');
+    expect(text).toContain(' Yesterday: PR roundup, INT-6474');
+    expect(text).toContain('INT-1234');
   });
 });

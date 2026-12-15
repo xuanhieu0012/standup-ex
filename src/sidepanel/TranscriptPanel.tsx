@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CaptureSession } from '@/shared/session';
 import { saveSession, updateSession } from '@/shared/storage';
+import { cleanName } from '@/shared/names';
 import { SELF_LABEL } from '@/shared/sorter';
 import { UNKNOWN_SPEAKER } from '@/shared/attribution';
 import {
@@ -53,7 +54,9 @@ function SpeakerPicker({
   userName: string;
 }) {
   const names = [
-    ...new Set([segment.speaker, ...session.participants, SELF_LABEL, UNKNOWN_SPEAKER]),
+    ...new Set(
+      [segment.speaker, ...session.participants, SELF_LABEL, UNKNOWN_SPEAKER].map(cleanName),
+    ),
   ];
   const label = (name: string) => (name === SELF_LABEL && userName !== '' ? `${userName} (you)` : name);
   return (

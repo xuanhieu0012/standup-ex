@@ -38,10 +38,16 @@ export const SettingsSchema = z.object({
   userName: z.string(),
   /** Whisper model for audio mode (see src/transcribe/models.ts). */
   whisperModel: z.string().default('Xenova/whisper-base.en'),
+  /** Ticket key, e.g. "INT": spoken "6474" becomes INT-6474 in short notes. */
+  ticketPrefix: z.string().default(''),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
-export const DEFAULT_SETTINGS: Settings = { userName: '', whisperModel: 'Xenova/whisper-base.en' };
+export const DEFAULT_SETTINGS: Settings = {
+  userName: '',
+  whisperModel: 'Xenova/whisper-base.en',
+  ticketPrefix: '',
+};
 
 /** chrome.storage.local keys. */
 export const STORAGE_KEYS = {

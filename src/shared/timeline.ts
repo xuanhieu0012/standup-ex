@@ -70,3 +70,30 @@ export class SpeakingTracker {
     return result;
   }
 }
+
+/**
+ * The speaker-highlight timeline is only trusted if it looks like a meeting:
+ * with three or more people, no one person can hold most of the speaking
+ * time. If one does, the highlight was read wrong (it stuck on one tile), so
+ * its intervals are dropped and names come from captions, or are left for
+ * you to pick.
+ */
+export function trustedActivity(
+  intervals: readonly SpeakerInterval[],
+  participantCount: number,
+  maxShare = 0.6,
+): { intervals: SpeakerInterval[]; indicatorIgnored: boolean } {
+  const totals = new Map<string, number>();
+  let sum = 0;
+  for (const interval of intervals) {
+    if (interval.source !== 'indicator') continue;
+    const length = Math.max(0, interval.end - interval.start);
+    totals.set(interval.speaker, (totals.get(interval.speaker) ?? 0) + length);
+    sum += length;
+  }
+  const top = Math.max(0, ...totals.values());
+  if (participantCount >= 3 && sum > 0 && top / sum > maxShare) {
+    return { intervals: intervals.filter((i) => i.source !== 'indicator'), indicatorIgnored: true };
+  }
+  return { intervals: [...intervals], indicatorIgnored: false };
+}

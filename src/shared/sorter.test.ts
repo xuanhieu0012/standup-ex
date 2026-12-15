@@ -106,3 +106,31 @@ describe('sortTranscript', () => {
     expect(sortTranscript([seg('Ana', '  ')], '').members).toEqual([]);
   });
 });
+
+describe('sortTranscript: real-meeting noise', () => {
+  const seg = (speaker: string, text: string, i: number) => ({ id: String(i), speaker, text, startedAt: i });
+
+  it('drops chatter, dots and stray words, and repairs cut-off sentences', () => {
+    const notes = sortTranscript(
+      [
+        seg('Mark ToddMark Todd', 'Yesterday I was working on performance improvements. I had a discussion with. Nicole.', 0),
+        seg('Mark ToddMark Todd', "I'm continuing on the pre-sort stuff. Today. Mike. That's all. Never mind. Thank you.", 1),
+        seg('You', 'Yes, I\'m ready. . . Yesterday PR roundup. Today I\'m going to fix the Gantt chart.', 2),
+        seg('Mike Medford', 'Am I audible? Good, good, good. Yesterday I worked on 6375. Roger.', 3),
+      ],
+      'Hieu',
+    );
+    expect(notes.members.map((m) => m.name)).toEqual(['Mark Todd', 'Hieu', 'Mike Medford']);
+    const [mark, hieu, mike] = notes.members;
+    expect(mark?.yesterday).toEqual([
+      'Yesterday I was working on performance improvements.',
+      'I had a discussion with Nicole.',
+    ]);
+    expect(mark?.today).toEqual(["I'm continuing on the pre-sort stuff."]);
+    expect(mark?.unsorted).toEqual([]);
+    expect(hieu?.unsorted).toEqual([]);
+    expect(hieu?.today).toEqual(["Today I'm going to fix the Gantt chart."]);
+    expect(mike?.yesterday).toEqual(['Yesterday I worked on 6375.']);
+    expect(mike?.unsorted).toEqual([]);
+  });
+});

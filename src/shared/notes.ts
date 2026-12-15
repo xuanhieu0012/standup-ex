@@ -38,15 +38,30 @@ export function notesToMarkdown(notes: StandupNotes, title: string): string {
   return parts.join('\n\n');
 }
 
-export const REWRITE_INSTRUCTIONS = `Rewrite these daily standup notes as clean, concise Markdown: one section per person with Yesterday, Today and Blockers bullet points.
+/** What the AI chat is asked to produce: the short format teams post. */
+export function rewriteInstructions(ticketPrefix = ''): string {
+  const prefix = ticketPrefix.trim().toUpperCase();
+  const tickets =
+    prefix === ''
+      ? '- keep ticket numbers exactly, e.g. 6474;'
+      : `- write ticket numbers as ${prefix}-1234 (speech-to-text mangles them, e.g. "I &T -3456" or "IT 63, 75" mean ${prefix}-3456 and ${prefix}-6375);`;
+  return `Rewrite these daily standup notes in this exact short format, one block per person, sorted by first name:
 
-The notes were sorted automatically, by keywords, from Google Meet's live captions. So:
-- fix caption mistakes and remove filler words;
-- move any item that is in the wrong section, and place the "Unsorted" items where they belong (or drop them if they are just chatter);
-- keep ticket numbers, names and technical terms;
-- don't add anything that isn't in the notes or the transcript.
+Hieu
+ Yesterday: PR roundup, ${prefix === '' ? '6474' : `${prefix}-6474`}
+ Today: Fix the Gantt chart, pick up something else
 
-The full transcript is included below the notes for reference.`;
+Rules:
+- first names only;
+- each line is a few short comma-separated phrases (2-6 words each), not sentences;
+${tickets}
+- add a " Blockers: ..." line only if the person mentioned a real blocker;
+- fix speech-to-text mistakes, and move any item that is in the wrong section; place the "Unsorted" items where they belong or drop them if they are chatter;
+- keep names and technical terms; don't add anything that isn't in the notes or the transcript;
+- reply with the notes only, in a code block so they are easy to copy.
+
+The notes were sorted automatically by keywords; the full transcript is below them for reference.`;
+}
 
 /**
  * Builds the text the user pastes into ChatGPT, Claude or another assistant
@@ -56,9 +71,10 @@ export function buildRewritePrompt(
   notes: StandupNotes,
   title: string,
   transcript: string,
+  ticketPrefix = '',
 ): string {
   return [
-    REWRITE_INSTRUCTIONS,
+    rewriteInstructions(ticketPrefix),
     '',
     '--- NOTES ---',
     notesToMarkdown(notes, title),

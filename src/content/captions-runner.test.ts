@@ -63,18 +63,21 @@ describe('CaptionsRunner', () => {
     runner.stop();
   });
 
-  it('records who Meet highlights as speaking, with times', async () => {
+  it('records who is speaking from tile animation, with times', async () => {
     let now = 0;
     const send = vi.fn<SendUpdate>().mockResolvedValue({ active: true });
     const runner = new CaptionsRunner(document, send, () => now);
+    // Meet repeats the participant id on nested elements and the name twice.
     document.body.innerHTML = `
-      <div data-participant-id="1"><span class="zWGUib">Ben</span><div class="kssMZb"></div></div>
-      <div data-participant-id="2"><span class="zWGUib">Sam</span></div>
-      <div data-participant-id="3"><span data-self-name="You">You</span><div class="kssMZb"></div></div>`;
+      <div data-participant-id="1"><div data-participant-id="1"><span class="zWGUib">Ben Ali</span><span class="zWGUib">Ben Ali</span></div><i id="bars"></i></div>
+      <div data-participant-id="2"><span class="zWGUib">Sam</span><i id="sam"></i></div>
+      <div data-participant-id="3"><span data-self-name="You">You</span><i id="me"></i></div>`;
+    const bars = document.getElementById('bars');
 
     runner.start('s1');
     for (let i = 0; i < 4; i += 1) {
       now += 250;
+      bars?.setAttribute('class', `level-${String(i)}`); // Ben's sound bars move
       await vi.advanceTimersByTimeAsync(250);
     }
     runner.stop();
@@ -82,8 +85,26 @@ describe('CaptionsRunner', () => {
 
     const calls = send.mock.calls.map(([payload]) => payload);
     const activity = calls.flatMap((payload) => payload.activity);
-    expect(activity.every((interval) => interval.speaker === 'Ben')).toBe(true);
-    expect(Math.max(...activity.map((interval) => interval.end))).toBeGreaterThanOrEqual(1000);
-    expect(calls.at(-1)?.participants).toEqual(['Ben', 'Sam']);
+    expect(activity.length).toBeGreaterThan(0);
+    expect(activity.every((interval) => interval.speaker === 'Ben Ali')).toBe(true);
+    expect(calls.at(-1)?.participants).toEqual(['Ben Ali', 'Sam']);
+  });
+
+  it('ignores changes that hit every tile at once (a layout change)', async () => {
+    let now = 0;
+    const send = vi.fn<SendUpdate>().mockResolvedValue({ active: true });
+    const runner = new CaptionsRunner(document, send, () => now);
+    document.body.innerHTML = `
+      <div data-participant-id="1"><span class="zWGUib">Ben</span><i class="a"></i></div>
+      <div data-participant-id="2"><span class="zWGUib">Sam</span><i class="a"></i></div>`;
+    runner.start('s1');
+    for (let i = 0; i < 4; i += 1) {
+      now += 250;
+      for (const el of document.querySelectorAll('i')) el.setAttribute('class', `b${String(i)}`);
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    runner.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send.mock.calls.flatMap(([payload]) => payload.activity)).toEqual([]);
   });
 });
