@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isFromOwnExtensionPage } from './sender';
+import { isFromOwnExtensionPage, meetTabIdOf } from './sender';
 
 const ID = 'abcdefghijklmnop';
 const ORIGIN = `chrome-extension://${ID}/`;
@@ -29,5 +29,19 @@ describe('isFromOwnExtensionPage', () => {
         ORIGIN,
       ),
     ).toBe(false);
+  });
+});
+
+describe('meetTabIdOf', () => {
+  it('returns the tab id for this extension in a Meet tab', () => {
+    expect(meetTabIdOf({ id: ID, url: 'https://meet.google.com/abc-defg-hij', tab: { id: 4 } }, ID)).toBe(4);
+  });
+
+  it.each([
+    ['another extension', { id: 'x', url: 'https://meet.google.com/abc-defg-hij', tab: { id: 4 } }],
+    ['a non-Meet page', { id: ID, url: 'https://example.com/', tab: { id: 4 } }],
+    ['an extension page', { id: ID, url: `${ORIGIN}sidepanel.html` }],
+  ])('rejects %s', (_label, sender) => {
+    expect(meetTabIdOf(sender, ID)).toBeUndefined();
   });
 });

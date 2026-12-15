@@ -1,9 +1,11 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { getActiveMeetTab } from '@/background/active-meet-tab';
+import { CaptureController, CaptureError } from '@/background/capture';
 import { createRequestHandler } from '@/background/request-handler';
-import { isFromOwnExtensionPage } from '@/background/sender';
-import { createEvent, isRequest } from '@/shared/messages';
+import { isFromOwnExtensionPage, meetTabIdOf } from '@/background/sender';
+import { createEvent, isRequest, requestSources } from '@/shared/messages';
+import { loadSession, saveSession } from '@/shared/storage';
 
 async function queryActiveTab(windowId: number) {
   const [tab] = await browser.tabs.query({ active: true, windowId });
@@ -30,22 +32,56 @@ export default defineBackground(() => {
       console.error('[Standup AI] Could not set side panel behaviour', error);
     });
 
-  const handleRequest = createRequestHandler({
-    'meet/get-active-tab': ({ windowId }) =>
-      getActiveMeetTab(windowId, queryActiveTab),
+  const capture = new CaptureController({
+    now: () => Date.now(),
+    newId: () => crypto.randomUUID(),
+    loadSession,
+    saveSession,
+    getTabUrl: async (tabId) => (await browser.tabs.get(tabId)).url,
+    injectCaptionsScript: async (tabId) => {
+      await browser.scripting.executeScript({
+        target: { tabId },
+        files: ['/content-scripts/captions.js'],
+      });
+    },
+    sendContentCommand: async (tabId, command) => {
+      await browser.tabs.sendMessage(tabId, command);
+    },
   });
+
+  const handleRequest = createRequestHandler(
+    {
+      'meet/get-active-tab': ({ windowId }) =>
+        getActiveMeetTab(windowId, queryActiveTab),
+      'capture/start': ({ tabId }) => capture.start(tabId),
+      'capture/stop': () => capture.stop(),
+      'captions/update': (payload, { meetTabId }) => {
+        if (meetTabId === undefined) throw new Error('Not from a Meet tab');
+        return capture.captionsUpdate(meetTabId, payload);
+      },
+    },
+    (error) => {
+      if (error instanceof CaptureError) return error.message;
+      console.error('[Standup AI] Request failed', error);
+      return 'Something went wrong. Check the extension’s service worker console.';
+    },
+  );
 
   const extensionOrigin = browser.runtime.getURL('/');
 
   // MV3: listeners must be registered synchronously, at the top level of the
   // service worker, so Chrome can wake it for them.
   browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!isFromOwnExtensionPage(sender, browser.runtime.id, extensionOrigin)) {
-      return false;
-    }
     if (!isRequest(message)) return false;
 
-    void handleRequest(message).then(sendResponse);
+    const meetTabId = meetTabIdOf(sender, browser.runtime.id);
+    const allowed =
+      requestSources[message.type] === 'meet-tab'
+        ? meetTabId !== undefined
+        : isFromOwnExtensionPage(sender, browser.runtime.id, extensionOrigin);
+    if (!allowed) return false;
+
+    void handleRequest(message, { meetTabId }).then(sendResponse);
     return true; // Keeps the channel open for the async response.
   });
 
@@ -53,11 +89,22 @@ export default defineBackground(() => {
     void publishActiveMeetTab(windowId);
   });
 
-  browser.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
-    // `url` is only reported for meet.google.com tabs; `status` catches
-    // navigations away from Meet to sites the extension cannot see.
+  browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (changeInfo.url !== undefined || changeInfo.status === 'loading') {
+      // `url` is only reported for meet.google.com pages.
+      void capture.tabChanged(tabId, tab.url);
+    }
+    if (changeInfo.status === 'complete') {
+      void capture.tabLoaded(tabId, tab.url);
+    }
+
+    // `status` catches navigations to sites whose URL the extension can't see.
     if (!tab.active) return;
     if (changeInfo.url === undefined && changeInfo.status === undefined) return;
     void publishActiveMeetTab(tab.windowId);
+  });
+
+  browser.tabs.onRemoved.addListener((tabId) => {
+    void capture.tabChanged(tabId, null);
   });
 });
