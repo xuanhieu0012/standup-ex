@@ -60,10 +60,31 @@ Captions mode is the default. If you'd rather not depend on captions, pick
 4. **Stop recording**, then **Transcribe on this device**. Whisper runs in the
    side panel (WebGPU, or WebAssembly on the CPU). The model downloads once
    from Hugging Face (tiny ≈ 40 MB, base ≈ 80 MB, small ≈ 250 MB) and is
-   cached; the audio never leaves your computer.
+   cached; the audio never leaves your computer. Only the stretches where
+   someone is talking are sent to Whisper, in pieces of up to 28 seconds cut
+   at pauses, so silence doesn't turn into made-up "Okay." or "Thank you."
 5. Each word gets the name Meet highlighted at that moment; your microphone
    is always you. Lines where the timeline was unclear are highlighted with
-   a name picker: choose the right person or press **Looks right**.
+   a name picker: choose the right person, pick **Someone else…** to type a
+   name, or press **Looks right**.
+6. Standup AI also compares the voices behind each name. When one name's
+   lines are clearly two different voices (Meet kept highlighting one person
+   while another spoke), the odd ones are marked "The voice differs…", and
+   one pick can fix all lines in that voice.
+
+**Settings that help audio mode:**
+
+- **Team members**: everyone who may speak, one per line. They appear in the
+  name picker even if Meet never showed them, and Whisper and the notes
+  writer are told how to spell them.
+- **Words to expect**: project names and jargon (for example *Gantt chart*,
+  *Math.js*, *Postgres*). Whisper is primed with them before each piece.
+- **Ticket prefixes**: such as `INT`. Spoken ids like "I and T 64 80" are
+  rewritten as `INT-6480`.
+
+**Names wrong?** After transcribing, **Download the speaker timeline** saves
+who Meet marked as speaking and when, plus each line's name, with no audio or
+words. It shows where the highlight went wrong.
 
 The recording (meeting and mic as separate tracks) can be played back and
 downloaded. Only the latest one is kept, in IndexedDB on this device.
@@ -121,6 +142,9 @@ src/
    ├─ sorter.ts                Keyword sorting into Yesterday / Today / Blockers
    ├─ timeline.ts              Speaker intervals (who was marked speaking, when)
    ├─ attribution.ts           Whisper words + timeline -> turns with names and confidence
+   ├─ speech.ts                Finds speech in a track and plans the pieces Whisper gets
+   ├─ voice.ts                 Voice features per turn; flags one name with two voices
+   ├─ vocabulary.ts            Whisper prompt, notes hints and ticket-id clean-up from Settings
    ├─ audio-store.ts           IndexedDB storage for recorded audio
    ├─ transcript.ts, notes.ts  Transcript and notes models, Markdown, rewrite prompt
    └─ meet.ts                  Google Meet URL parsing
@@ -141,11 +165,13 @@ offscreen document and tells it to record. The offscreen document records the
 tab and the mic as two tracks in one-second chunks to IndexedDB and plays the
 tab audio back. Meanwhile the content script sends speaker intervals
 (`activity`) from Meet's highlight and caption labels. After Stop, the side
-panel decodes each track to 16 kHz, runs Whisper in a Web Worker with word
-timestamps, and `buildTranscript` names each word from the timeline (shifted
-for the highlight's lag), groups words into turns, marks unclear turns
-uncertain, and labels mic words as you (dropping mic words that are just the
-meeting's echo).
+panel decodes each track to 16 kHz, finds the speech (`speech.ts`), runs
+Whisper in a Web Worker on each piece with word timestamps and a prompt built
+from Settings (`vocabulary.ts`), and `buildTranscript` names each word from
+the timeline (shifted for the highlight's lag), groups words into turns, marks
+unclear turns uncertain, flags turns whose voice doesn't match the rest of
+that name's turns (`voice.ts`), and labels mic words as you (dropping mic
+words that are just the meeting's echo). Ticket ids are tidied last.
 
 **Messaging.** Every message type is declared once in `src/shared/messages.ts`
 with its payload type, zod schema and allowed sender. A missing handler is a
@@ -200,7 +226,14 @@ npm run check      # typecheck (strict) + ESLint (strictTypeChecked) + Vitest
   (`src/content/speakers.ts`) and were not checked against live Meet. If the
   highlight isn't found, names come from captions (if on), else lines are
   marked uncertain for you to fix. Two people talking at once, or someone
-  speaking in a muted tile, can get the wrong name.
+  speaking in a muted tile, can get the wrong name. The voice check catches
+  some of these, but it only says *that* a name looks wrong, not who it is,
+  and it needs about 8 seconds of each voice. Two people on one microphone
+  sound like one voice to it.
+- Whisper's spelling of names and jargon improves with **Team members** and
+  **Words to expect**, but it can still mishear them; **Accurate (small)**
+  hears more correctly than the default, at the cost of a bigger download and
+  slower transcription.
 - Transcribing on the CPU can take several minutes for a long standup with
   the larger models; WebGPU is faster, and **Fast (tiny)** is quickest. Whisper models here are English-only.
 - One standup is kept at a time; starting a new capture replaces it. Copy the

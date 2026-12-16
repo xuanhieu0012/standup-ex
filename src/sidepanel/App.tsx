@@ -29,10 +29,14 @@ export function App() {
       {session.value?.mode === 'audio' && (
         <AudioPanel session={session.value} settings={settings.value} />
       )}
-      <TranscriptPanel session={session.value} userName={settings.value.userName} />
+      <TranscriptPanel
+        session={session.value}
+        userName={settings.value.userName}
+        teamMembers={settings.value.teamMembers}
+      />
       <NotesPanel session={session.value} settings={settings.value} />
       <SettingsPanel
-        key={settings.value.userName}
+        key={JSON.stringify(settings.value)}
         settings={settings.value}
       />
     </main>

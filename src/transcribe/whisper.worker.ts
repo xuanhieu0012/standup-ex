@@ -50,15 +50,46 @@ async function load(model: WhisperModelId, jobId: number) {
   return loaded;
 }
 
+/** Whisper reads at most this many prompt tokens before the transcript. */
+const MAX_PROMPT_TOKENS = 200;
+
+/**
+ * Decoder start tokens that prime Whisper with `prompt`:
+ * <|startofprev|> prompt tokens <|startoftranscript|>. Names and terms in the
+ * prompt are then more likely to be heard and spelled as written.
+ */
+function promptTokens(asr: AutomaticSpeechRecognitionPipeline, prompt: string): number[] | null {
+  const text = prompt.trim();
+  if (text === '') return null;
+  const tokenizer = asr.tokenizer;
+  const previous = tokenizer.convert_tokens_to_ids('<|startofprev|>');
+  const config = asr.model.generation_config as { decoder_start_token_id?: number } | null;
+  const start = config?.decoder_start_token_id ?? tokenizer.convert_tokens_to_ids('<|startoftranscript|>');
+  if (typeof previous !== 'number' || typeof start !== 'number') return null;
+  const ids = tokenizer.encode(` ${text}`, { add_special_tokens: false }).slice(-MAX_PROMPT_TOKENS);
+  return [previous, ...ids, start];
+}
+
 async function run(job: TranscribeJob): Promise<void> {
   try {
     const { asr, device } = await load(job.model, job.jobId);
     post({ type: 'running', jobId: job.jobId, device });
-    const output: unknown = await asr(job.audio, {
-      return_timestamps: 'word',
-      chunk_length_s: 30,
-      stride_length_s: 5,
-    });
+    // The side panel sends pieces of up to 28 s, cut in pauses, so Whisper's
+    // own 30 s windows (and their overlaps, which repeat words) aren't needed.
+    const options = {
+      return_timestamps: 'word' as const,
+      ...(job.audio.length > 30 * 16_000 ? { chunk_length_s: 30, stride_length_s: 5 } : {}),
+    };
+    const decoderIds = job.prompt === undefined ? null : promptTokens(asr, job.prompt);
+    let output: unknown;
+    try {
+      output = await asr(job.audio, decoderIds ? { ...options, decoder_input_ids: decoderIds } : options);
+    } catch (error: unknown) {
+      if (!decoderIds) throw error;
+      // If priming fails with this model, transcribe without it.
+      console.warn('[Standup AI] Whisper prompt failed, retrying without it', error);
+      output = await asr(job.audio, options);
+    }
     const result: unknown = Array.isArray(output) ? output[0] : output;
     const chunks =
       typeof result === 'object' && result !== null && 'chunks' in result && Array.isArray(result.chunks)

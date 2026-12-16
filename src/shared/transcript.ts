@@ -8,6 +8,11 @@ export const TranscriptSegmentSchema = z.object({
   startedAt: z.number(),
   /** Audio mode: the speaker name is a guess that should be checked. */
   uncertain: z.boolean().optional(),
+  /**
+   * Audio mode: lines given the same name but in a different voice from that
+   * name's other lines share this id, so they can be renamed together.
+   */
+  voiceGroup: z.string().optional(),
 });
 export type TranscriptSegment = z.infer<typeof TranscriptSegmentSchema>;
 

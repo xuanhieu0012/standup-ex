@@ -341,8 +341,25 @@ a.button {
 
 .speaker-fix {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 4px;
   align-items: center;
+}
+
+.speaker-fix input[type='text'] {
+  width: 10em;
+}
+
+.voice-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  width: 100%;
+  font-size: 0.85em;
+}
+
+.voice-hint label {
+  font-weight: 400;
 }
 
 .speaker-fix select {

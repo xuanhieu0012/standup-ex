@@ -15,6 +15,7 @@
 
 import type { SpeakerInterval } from './timeline';
 import type { TranscriptSegment } from './transcript';
+import { checkVoices } from './voice';
 
 export interface TimedWord {
   text: string;
@@ -32,6 +33,8 @@ export interface Turn {
   confidence: number;
   uncertain: boolean;
   source: 'mic' | 'tab';
+  /** Set when the voice check found this name's turns in two voices. */
+  voiceGroup?: string;
 }
 
 export const UNKNOWN_SPEAKER = 'Unknown speaker';
@@ -280,6 +283,34 @@ export function removeEcho(
   });
 }
 
+/**
+ * Flags tab turns whose voice doesn't match the other turns with the same
+ * name (see voice.ts). `voiceOf` gives the voice features of a time span.
+ */
+export function flagVoiceMismatches(
+  turns: readonly Turn[],
+  voiceOf: (start: number, end: number) => number[] | null,
+): Turn[] {
+  const candidates = turns
+    .map((turn, index) => ({ turn, index }))
+    .filter(({ turn }) => turn.source === 'tab' && turn.speaker !== UNKNOWN_SPEAKER);
+  const flags = checkVoices(
+    candidates.map(({ turn }) => ({
+      speaker: turn.speaker,
+      start: turn.start,
+      end: turn.end,
+      features: voiceOf(turn.start, turn.end),
+    })),
+  );
+  const result = [...turns];
+  for (const flag of flags) {
+    const index = candidates[flag.index]?.index;
+    const turn = index === undefined ? undefined : result[index];
+    if (index !== undefined && turn) result[index] = { ...turn, uncertain: true, voiceGroup: flag.group };
+  }
+  return result;
+}
+
 /** Combines both recordings into one transcript, in speaking order. */
 export function buildTranscript(input: {
   tabWords: readonly TimedWord[];
@@ -288,9 +319,12 @@ export function buildTranscript(input: {
   selfName: string;
   idPrefix: string;
   options?: AttributionOptions;
+  /** Voice features of the meeting audio between two epoch-ms times. */
+  voiceOf?: (start: number, end: number) => number[] | null;
 }): TranscriptSegment[] {
   const options = input.options ?? DEFAULT_OPTIONS;
-  const tab = attributeTabWords(input.tabWords, input.intervals, options);
+  const attributed = attributeTabWords(input.tabWords, input.intervals, options);
+  const tab = input.voiceOf ? flagVoiceMismatches(attributed, input.voiceOf) : attributed;
   const mic = removeEcho(attributeMicWords(input.micWords, input.selfName, options), input.tabWords);
   return [...tab, ...mic]
     .filter((t) => t.text !== '')
@@ -301,5 +335,6 @@ export function buildTranscript(input: {
       text: t.text,
       startedAt: t.start,
       ...(t.uncertain ? { uncertain: true } : {}),
+      ...(t.voiceGroup === undefined ? {} : { voiceGroup: t.voiceGroup }),
     }));
 }

@@ -3,6 +3,7 @@ import { buildRewritePrompt, notesToMarkdown, type MemberUpdate } from '@/shared
 import type { CaptureSession, Settings } from '@/shared/session';
 import { sortTranscript } from '@/shared/sorter';
 import { formatTranscript } from '@/shared/transcript';
+import { vocabularyForPrompt } from '@/shared/vocabulary';
 import { CHAT_APPS, openInChat, type ChatApp } from './chat';
 import { errorMessage } from './format';
 
@@ -77,7 +78,12 @@ export function NotesPanel({
         ? { ...s, speaker: settings.userName.trim() }
         : s,
     );
-    return buildRewritePrompt(notes, title, formatTranscript(named, session.startedAt));
+    return buildRewritePrompt(
+      notes,
+      title,
+      formatTranscript(named, session.startedAt),
+      vocabularyForPrompt(settings),
+    );
   }
 
   async function act(action: () => Promise<string>) {

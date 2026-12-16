@@ -20,6 +20,8 @@ export interface TranscribeJob {
   model: WhisperModelId;
   /** 16 kHz mono samples. */
   audio: Float32Array;
+  /** Names and terms to prime Whisper with (spelled as wanted). */
+  prompt?: string;
 }
 
 /** Messages from the transcription worker. */

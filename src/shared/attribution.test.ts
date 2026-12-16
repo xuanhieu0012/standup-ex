@@ -144,3 +144,63 @@ describe('buildTranscript', () => {
     ]);
   });
 });
+
+describe('voice check', () => {
+  const words = (n: number, start: number) => say(Array.from({ length: n }, (_, i) => `w${String(i)}`).join(' '), start, 1000);
+  /** A made-up voice: a pattern over the features, with a little variation. */
+  const voiceLike = (voice: number, seed: number) =>
+    Array.from({ length: 24 }, (_, i) => Math.cos((i + 1) * (voice + 1) * 0.9) + 0.05 * Math.sin(seed * 7 + i * 3));
+
+  it('flags the turns of one name that sound like someone else', () => {
+    // Ana, Ben, Ana, Ben, Ana: the last "Ana" turn is really another voice.
+    const tabWords = [0, 10_000, 20_000, 30_000, 40_000].flatMap((start) => words(10, start));
+    const intervals = [
+      ind('Ana', 300, 10_300),
+      ind('Ben', 10_300, 20_300),
+      ind('Ana', 20_300, 30_300),
+      ind('Ben', 30_300, 40_300),
+      ind('Ana', 40_300, 50_300),
+    ];
+    const voices: Record<number, number[]> = {
+      0: voiceLike(0, 1),
+      10_000: voiceLike(1, 2),
+      20_000: voiceLike(0, 3),
+      30_000: voiceLike(1, 4),
+      40_000: voiceLike(2, 5),
+    };
+    const segments = buildTranscript({
+      tabWords,
+      micWords: [],
+      intervals,
+      selfName: 'Sam',
+      idPrefix: 's',
+      voiceOf: (start) => voices[start] ?? null,
+    });
+    expect(segments.map((s) => [s.speaker, s.uncertain ?? false, s.voiceGroup])).toEqual([
+      ['Ana', false, undefined],
+      ['Ben', false, undefined],
+      ['Ana', false, undefined],
+      ['Ben', false, undefined],
+      ['Ana', true, 'Ana#voice1'],
+    ]);
+  });
+
+  it('changes nothing when every name keeps one voice', () => {
+    const tabWords = [0, 10_000, 20_000, 30_000].flatMap((start) => words(10, start));
+    const intervals = [
+      ind('Ana', 300, 10_300),
+      ind('Ben', 10_300, 20_300),
+      ind('Ana', 20_300, 30_300),
+      ind('Ben', 30_300, 40_300),
+    ];
+    const segments = buildTranscript({
+      tabWords,
+      micWords: [],
+      intervals,
+      selfName: 'Sam',
+      idPrefix: 's',
+      voiceOf: (start) => voiceLike(start % 20_000 === 0 ? 0 : 1, start),
+    });
+    expect(segments.some((s) => s.uncertain === true || s.voiceGroup !== undefined)).toBe(false);
+  });
+});

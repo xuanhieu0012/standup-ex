@@ -2,9 +2,12 @@ import { buildTranscript, type TimedWord } from '@/shared/attribution';
 import type { AudioStore, AudioTrack } from '@/shared/audio-store';
 import type { CaptureSession } from '@/shared/session';
 import { SELF_LABEL } from '@/shared/sorter';
+import { findSpeechRegions, planChunks } from '@/shared/speech';
 import type { TranscriptSegment } from '@/shared/transcript';
+import { voiceFeatures } from '@/shared/voice';
+import { buildWhisperPrompt, normalizeTickets, type Vocabulary } from '@/shared/vocabulary';
 import type { TranscribeProgress } from './client';
-import { isSilent } from './decode';
+import { isSilent, SAMPLE_RATE } from './decode';
 import type { WhisperChunk, WhisperModelId } from './models';
 import { chunksToWords } from './words';
 
@@ -15,43 +18,82 @@ export interface TranscribeDeps {
     audio: Float32Array,
     model: WhisperModelId,
     onProgress: (progress: TranscribeProgress) => void,
+    prompt: string,
   ) => Promise<WhisperChunk[]>;
 }
 
-export type SessionProgress = TranscribeProgress & { track: AudioTrack };
+export type SessionProgress = TranscribeProgress & {
+  track: AudioTrack;
+  /** Which piece of the recording (pieces are cut in pauses). */
+  part: number;
+  parts: number;
+};
+
+const NO_VOCABULARY: Vocabulary = { userName: '', teamMembers: [], vocabulary: [], ticketPrefixes: [] };
 
 /**
  * Transcribes a session's recording (meeting tab, then your mic) and names
  * the speakers from the Meet timeline. Your mic is always you ("You", shown
  * as your name in the notes).
+ *
+ * Only the stretches with speech go to Whisper, in pieces cut at pauses, so
+ * it doesn't invent words in silence or repeat words between pieces. The
+ * team's names and terms prime Whisper, spoken ticket numbers are rewritten,
+ * and lines whose voice doesn't match their name are flagged.
  */
 export async function transcribeSession(
   session: CaptureSession,
   model: WhisperModelId,
   deps: TranscribeDeps,
   onProgress: (progress: SessionProgress) => void,
+  vocabulary: Vocabulary = NO_VOCABULARY,
 ): Promise<TranscriptSegment[]> {
   const audio = session.audio;
   if (!audio) throw new Error('This session has no recording.');
+  const prompt = buildWhisperPrompt(vocabulary);
 
-  const words = async (track: AudioTrack): Promise<TimedWord[]> => {
+  const transcribeTrack = async (track: AudioTrack) => {
     const blob = await deps.store.getTrack(audio.recordingId, track);
-    if (!blob) return [];
+    if (!blob) return { samples: null, words: [] as TimedWord[] };
     const samples = await deps.decode(blob);
-    if (samples.length === 0 || isSilent(samples)) return [];
-    const chunks = await deps.transcribe(samples, model, (progress) => {
-      onProgress({ ...progress, track });
-    });
-    return chunksToWords(chunks, audio.startedAt);
+    if (samples.length === 0 || isSilent(samples)) return { samples: null, words: [] as TimedWord[] };
+
+    const pieces = planChunks(findSpeechRegions(samples, SAMPLE_RATE), samples, SAMPLE_RATE);
+    const words: TimedWord[] = [];
+    for (const [index, piece] of pieces.entries()) {
+      // slice() copies: the samples are handed over to the worker.
+      const chunks = await deps.transcribe(
+        samples.slice(piece.start, piece.end),
+        model,
+        (progress) => {
+          onProgress({ ...progress, track, part: index + 1, parts: pieces.length });
+        },
+        prompt,
+      );
+      words.push(...chunksToWords(chunks, audio.startedAt + (piece.start / SAMPLE_RATE) * 1000));
+    }
+    return { samples, words };
   };
 
-  const tabWords = await words('tab');
-  const micWords = audio.micIncluded ? await words('mic') : [];
-  return buildTranscript({
-    tabWords,
-    micWords,
+  const tab = await transcribeTrack('tab');
+  const mic = audio.micIncluded ? await transcribeTrack('mic') : { samples: null, words: [] };
+  const tabSamples = tab.samples;
+  const toSample = (epochMs: number) => ((epochMs - audio.startedAt) / 1000) * SAMPLE_RATE;
+
+  const segments = buildTranscript({
+    tabWords: tab.words,
+    micWords: mic.words,
     intervals: session.activity,
     selfName: SELF_LABEL,
     idPrefix: `${session.id}-audio`,
+    ...(tabSamples
+      ? {
+          voiceOf: (start: number, end: number) =>
+            voiceFeatures(tabSamples, SAMPLE_RATE, toSample(start), toSample(end)),
+        }
+      : {}),
   });
+  return vocabulary.ticketPrefixes.length === 0
+    ? segments
+    : segments.map((s) => ({ ...s, text: normalizeTickets(s.text, vocabulary.ticketPrefixes) }));
 }

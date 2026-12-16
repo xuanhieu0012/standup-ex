@@ -35,4 +35,11 @@ describe('buildRewritePrompt', () => {
     expect(notesAt).toBeGreaterThan(0);
     expect(transcriptAt).toBeGreaterThan(notesAt);
   });
+
+  it('adds the team hints after the instructions and before the transcript', () => {
+    const prompt = buildRewritePrompt(NOTES, 'Standup', '[00:01] Ana: hi', ['- spell Munkith this way;']);
+    const hintAt = prompt.indexOf('- spell Munkith this way;');
+    expect(hintAt).toBeGreaterThan(REWRITE_INSTRUCTIONS.length - 1);
+    expect(hintAt).toBeLessThan(prompt.indexOf('--- NOTES ---'));
+  });
 });

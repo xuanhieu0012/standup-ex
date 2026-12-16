@@ -20,6 +20,7 @@ export class WhisperClient {
     audio: Float32Array,
     model: WhisperModelId,
     onProgress: (progress: TranscribeProgress) => void,
+    prompt = '',
   ): Promise<WhisperChunk[]> {
     const worker = this.getWorker();
     const jobId = this.nextJob;
@@ -46,7 +47,7 @@ export class WhisperClient {
         }
       };
       worker.addEventListener('message', onMessage);
-      const job: TranscribeJob = { type: 'transcribe', jobId, model, audio };
+      const job: TranscribeJob = { type: 'transcribe', jobId, model, audio, ...(prompt === '' ? {} : { prompt }) };
       worker.postMessage(job, [audio.buffer]);
     });
   }

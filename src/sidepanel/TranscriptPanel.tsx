@@ -29,53 +29,120 @@ function newManualSession(text: string): CaptureSession {
   };
 }
 
-/** Sets who said a turn (and marks it checked). */
-async function setSpeaker(sessionId: string, segmentId: string, speaker: string) {
+/** Sets who said these turns (and marks them checked). */
+async function setSpeaker(sessionId: string, segmentIds: readonly string[], speaker: string) {
+  const ids = new Set(segmentIds);
   await updateSession((s) =>
     s.id !== sessionId
       ? s
       : {
           ...s,
           segments: s.segments.map((segment) =>
-            segment.id === segmentId ? { id: segment.id, speaker, text: segment.text, startedAt: segment.startedAt } : segment,
+            ids.has(segment.id) ? { id: segment.id, speaker, text: segment.text, startedAt: segment.startedAt } : segment,
           ),
         },
   );
 }
 
+const SOMEONE_ELSE = '\u0000someone-else';
+
 function SpeakerPicker({
   session,
   segment,
   userName,
+  teamMembers,
 }: {
   session: CaptureSession;
   segment: TranscriptSegment;
   userName: string;
+  teamMembers: readonly string[];
 }) {
+  const [typing, setTyping] = useState<string | null>(null);
+  const [wholeVoice, setWholeVoice] = useState(true);
   const names = [
-    ...new Set([segment.speaker, ...session.participants, SELF_LABEL, UNKNOWN_SPEAKER]),
+    ...new Set([segment.speaker, ...session.participants, ...teamMembers, SELF_LABEL, UNKNOWN_SPEAKER]),
   ];
   const label = (name: string) => (name === SELF_LABEL && userName !== '' ? `${userName} (you)` : name);
+  const sameVoice =
+    segment.voiceGroup === undefined
+      ? []
+      : session.segments.filter((s) => s.voiceGroup === segment.voiceGroup && s.uncertain === true);
+  const targets = wholeVoice && sameVoice.length > 1 ? sameVoice.map((s) => s.id) : [segment.id];
+  const choose = (name: string) => void setSpeaker(session.id, targets, name);
+
+  if (typing !== null) {
+    return (
+      <span className="speaker-fix">
+        <input
+          type="text"
+          aria-label="Name"
+          value={typing}
+          autoFocus
+          onChange={(e) => {
+            setTyping(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && typing.trim() !== '') choose(typing.trim());
+            if (e.key === 'Escape') setTyping(null);
+          }}
+        />
+        <button
+          type="button"
+          className="button--small"
+          disabled={typing.trim() === ''}
+          onClick={() => {
+            choose(typing.trim());
+          }}
+        >
+          Set
+        </button>
+      </span>
+    );
+  }
+
   return (
     <span className="speaker-fix">
       <select
         aria-label="Who said this?"
         value={segment.speaker}
-        onChange={(e) => void setSpeaker(session.id, segment.id, e.target.value)}
+        onChange={(e) => {
+          if (e.target.value === SOMEONE_ELSE) setTyping('');
+          else choose(e.target.value);
+        }}
       >
         {names.map((name) => (
           <option key={name} value={name}>
             {label(name)}
           </option>
         ))}
+        <option value={SOMEONE_ELSE}>Someone else…</option>
       </select>
       <button
         type="button"
         className="button--small"
-        onClick={() => void setSpeaker(session.id, segment.id, segment.speaker)}
+        onClick={() => {
+          choose(segment.speaker);
+        }}
       >
         Looks right
       </button>
+      {segment.voiceGroup !== undefined && (
+        <span className="muted voice-hint">
+          The voice differs from other “{label(segment.speaker)}” lines.
+          {sameVoice.length > 1 && (
+            <label>
+              <input
+                type="checkbox"
+                checked={wholeVoice}
+                onChange={(e) => {
+                  setWholeVoice(e.target.checked);
+                }}
+              />{' '}
+              Apply to all {String(sameVoice.length)} lines in this voice
+            </label>
+          )}
+        </span>
+      )}
     </span>
   );
 }
@@ -83,9 +150,11 @@ function SpeakerPicker({
 export function TranscriptPanel({
   session,
   userName = '',
+  teamMembers = [],
 }: {
   session: CaptureSession | null;
   userName?: string;
+  teamMembers?: readonly string[];
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -166,7 +235,12 @@ export function TranscriptPanel({
           {session.segments.map((segment) =>
             segment.uncertain === true ? (
               <li key={segment.id} className="uncertain">
-                <SpeakerPicker session={session} segment={segment} userName={userName} />{' '}
+                <SpeakerPicker
+                  session={session}
+                  segment={segment}
+                  userName={userName}
+                  teamMembers={teamMembers}
+                />{' '}
                 {segment.text}
               </li>
             ) : (

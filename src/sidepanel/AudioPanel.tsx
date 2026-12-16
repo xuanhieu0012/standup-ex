@@ -27,7 +27,38 @@ function describeProgress(progress: SessionProgress): string {
     return `Downloading the speech model (first time only)… ${String(pct)}%`;
   }
   const where = progress.device === 'webgpu' ? 'GPU' : 'CPU';
-  return `Transcribing ${TRACK_LABEL[progress.track]} on this device (${where})…`;
+  const part = progress.parts > 1 ? `, part ${String(progress.part)} of ${String(progress.parts)}` : '';
+  return `Transcribing ${TRACK_LABEL[progress.track]} on this device (${where}${part})…`;
+}
+
+/**
+ * What Meet showed about who was speaking, without any audio or words: what
+ * to look at when names come out wrong.
+ */
+export function speakerTimelineJson(session: CaptureSession): string {
+  const base = session.audio?.startedAt ?? session.startedAt;
+  const seconds = (ms: number) => Math.round(ms - base) / 1000;
+  return JSON.stringify(
+    {
+      meetingCode: session.meetingCode,
+      captionsDetected: session.captionsDetected,
+      participants: session.participants,
+      activity: session.activity.map((i) => ({
+        speaker: i.speaker,
+        source: i.source,
+        from: seconds(i.start),
+        to: seconds(i.end),
+      })),
+      lines: session.segments.map((s) => ({
+        speaker: s.speaker,
+        at: seconds(s.startedAt),
+        ...(s.uncertain === true ? { uncertain: true } : {}),
+        ...(s.voiceGroup === undefined ? {} : { voiceGroup: s.voiceGroup }),
+      })),
+    },
+    null,
+    2,
+  );
 }
 
 /** Object URLs for the recorded tracks, revoked when they change. */
@@ -98,11 +129,12 @@ export function AudioPanel({
         {
           store: await audioStore(),
           decode: decodeToMono16k,
-          transcribe: (samples, id, onProgress) => whisper.transcribe(samples, id, onProgress),
+          transcribe: (samples, id, onProgress, prompt) => whisper.transcribe(samples, id, onProgress, prompt),
         },
         (p) => {
           setProgress(describeProgress(p));
         },
+        settings,
       );
       await updateSession((s) => (s.id === session.id ? { ...s, segments } : s));
       if (segments.length === 0) setError('No speech found in the recording.');
@@ -189,6 +221,18 @@ export function AudioPanel({
             <p className="callout callout--warn" role="status">
               {String(uncertain)} turn{uncertain === 1 ? '' : 's'} may have the
               wrong name. Check the highlighted lines in the transcript.
+            </p>
+          )}
+          {!progress && transcribed && (
+            <p className="muted">
+              Names wrong?{' '}
+              <a
+                href={`data:application/json;charset=utf-8,${encodeURIComponent(speakerTimelineJson(session))}`}
+                download={`standup-${session.meetingCode}-speakers.json`}
+              >
+                Download the speaker timeline
+              </a>{' '}
+              (who Meet showed as speaking, and when; no audio or words).
             </p>
           )}
         </>

@@ -40,13 +40,13 @@ export function notesToMarkdown(notes: StandupNotes, title: string): string {
 
 export const REWRITE_INSTRUCTIONS = `Rewrite these daily standup notes as clean, concise Markdown: one section per person with Yesterday, Today and Blockers bullet points.
 
-The notes were sorted automatically, by keywords, from Google Meet's live captions. So:
-- fix caption mistakes and remove filler words;
+The notes were sorted automatically, by keywords, from Google Meet's captions or from speech-to-text. So:
+- fix caption and speech-to-text mistakes and remove filler words;
 - move any item that is in the wrong section, and place the "Unsorted" items where they belong (or drop them if they are just chatter);
 - keep ticket numbers, names and technical terms;
-- don't add anything that isn't in the notes or the transcript.
+- don't add anything that isn't in the notes or the transcript.`;
 
-The full transcript is included below the notes for reference.`;
+const TRANSCRIPT_NOTE = 'The full transcript is included below the notes for reference.';
 
 /**
  * Builds the text the user pastes into ChatGPT, Claude or another assistant
@@ -56,9 +56,14 @@ export function buildRewritePrompt(
   notes: StandupNotes,
   title: string,
   transcript: string,
+  /** Extra bullet lines, e.g. the team's names and terms (vocabularyForPrompt). */
+  hints: readonly string[] = [],
 ): string {
   return [
     REWRITE_INSTRUCTIONS,
+    ...hints,
+    '',
+    TRANSCRIPT_NOTE,
     '',
     '--- NOTES ---',
     notesToMarkdown(notes, title),
