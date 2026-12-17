@@ -50,8 +50,11 @@ what the "Open in ChatGPT / Claude" step is for, if you want it.
 Captions mode is the default. If you'd rather not depend on captions, pick
 **Audio recording** before you start:
 
-1. Click the Standup AI toolbar icon **while the Meet tab is showing** (Chrome
-   only lets an extension record a tab after you invoke it there).
+1. Click the Standup AI toolbar icon, or press **Alt+Shift+S**, **while the
+   Meet tab is showing** (Chrome only lets an extension record a tab after you
+   call it on that tab). If the side panel was already open from another tab,
+   do it anyway: click the icon twice if the first click closes the panel.
+   Reloading the Meet tab, or joining in a new tab, means doing it again.
 2. Choose **Audio recording**, and keep **Record my microphone too** on. The
    first time, **Allow microphone** opens a page where Chrome asks once.
 3. **Start recording.** Chrome shows its "tab is being shared" indicator; you
@@ -217,7 +220,12 @@ npm run check      # typecheck (strict) + ESLint (strictTypeChecked) + Vitest
   ends up under Unsorted, and a sentence like "yesterday's bug is fixed
   today" goes to whichever cue it hits first. Check the cards, or use the
   ChatGPT / Claude step to tidy up.
-- Caption accuracy is Meet's. Use **Edit** to fix names or terms.
+- Caption accuracy is Meet's. Use **Edit** to fix names or terms. Meet keeps
+  correcting a caption while someone talks; Standup AI follows those
+  corrections word by word, and cleans up lines that older versions stored
+  as the same sentence repeated many times.
+- If Alt+Shift+S is taken by another extension, Chrome leaves the shortcut
+  unset; pick one at `chrome://extensions/shortcuts`.
 - Pre-filling ChatGPT and Claude uses their `?q=` link, which those sites
   support but may change. The prompt is always copied too, so pasting
   (Ctrl+V or ⌘V) still works.

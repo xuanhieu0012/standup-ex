@@ -33,6 +33,13 @@ export default defineBackground(() => {
       console.error('[Standup AI] Could not set side panel behaviour', error);
     });
 
+  browser.commands.onCommand.addListener((command, tab) => {
+    if (command !== 'open-on-this-tab' || tab?.windowId === undefined) return;
+    browser.sidePanel.open({ windowId: tab.windowId }).catch((error: unknown) => {
+      console.warn('[Standup AI] Could not open the side panel', error);
+    });
+  });
+
   const capture = new CaptureController({
     now: () => Date.now(),
     newId: () => crypto.randomUUID(),

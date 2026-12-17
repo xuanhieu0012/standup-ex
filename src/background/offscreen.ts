@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { OffscreenCommand, OffscreenReply } from '@/shared/messages';
 import { CaptureError } from './capture';
+import { explainTabCaptureError } from './tab-capture-errors';
 
 const OFFSCREEN_URL = '/offscreen.html';
 
@@ -28,21 +29,36 @@ async function send(command: OffscreenCommand): Promise<OffscreenReply> {
   return reply;
 }
 
+function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function tabStreamId(tabId: number): Promise<string> {
+  try {
+    return await browser.tabCapture.getMediaStreamId({ targetTabId: tabId });
+  } catch (first: unknown) {
+    console.warn('[Standup AI] tabCapture refused', first);
+    // A recorder left over from an earlier capture still holds the tab.
+    // Nothing is recording now (a new capture is starting), so close it and
+    // try once more.
+    if (!/active stream/i.test(reasonOf(first)) || !(await browser.offscreen.hasDocument())) {
+      throw new CaptureError(explainTabCaptureError(reasonOf(first)));
+    }
+    await closeOffscreenDocument();
+    try {
+      return await browser.tabCapture.getMediaStreamId({ targetTabId: tabId });
+    } catch (second: unknown) {
+      throw new CaptureError(explainTabCaptureError(reasonOf(second)));
+    }
+  }
+}
+
 export async function startRecorder(
   tabId: number,
   recordingId: string,
   includeMic: boolean,
 ): Promise<{ startedAt: number; micIncluded: boolean; micError: string | null }> {
-  let streamId: string;
-  try {
-    streamId = await browser.tabCapture.getMediaStreamId({ targetTabId: tabId });
-  } catch (error: unknown) {
-    console.warn('[Standup AI] tabCapture refused', error);
-    throw new CaptureError(
-      'Chrome only lets Standup AI record a tab after you click its toolbar icon on that tab. ' +
-        'Click the Standup AI icon while the Meet tab is showing, then press Start again.',
-    );
-  }
+  const streamId = await tabStreamId(tabId);
   await ensureOffscreenDocument();
   const reply = await send({
     channel: 'offscreen-command',

@@ -8,6 +8,22 @@ import {
   type Settings,
 } from '@/shared/session';
 import { loadSession, loadSettings, watchStorageKey } from '@/shared/storage';
+import { collapseRepeats } from '@/shared/caption-text';
+
+/**
+ * Captions stored by older versions can repeat one sentence many times
+ * (see collapseRepeats); show and use them cleaned up.
+ */
+export function cleanCaptions(session: CaptureSession | null): CaptureSession | null {
+  if (session?.mode !== 'captions') return session;
+  return {
+    ...session,
+    segments: session.segments.map((s) => {
+      const text = collapseRepeats(s.text);
+      return text === s.text ? s : { ...s, text };
+    }),
+  };
+}
 
 export type Loadable<T> = { loaded: false } | { loaded: true; value: T };
 
@@ -20,10 +36,10 @@ export function useSession(): Loadable<CaptureSession | null> {
     let cancelled = false;
     const unwatch = watchStorageKey(STORAGE_KEYS.session, (value) => {
       const parsed = CaptureSessionSchema.safeParse(value);
-      setState({ loaded: true, value: parsed.success ? parsed.data : null });
+      setState({ loaded: true, value: parsed.success ? cleanCaptions(parsed.data) : null });
     });
     void loadSession().then((value) => {
-      if (!cancelled) setState((s) => (s.loaded ? s : { loaded: true, value }));
+      if (!cancelled) setState((s) => (s.loaded ? s : { loaded: true, value: cleanCaptions(value) }));
     });
     return () => {
       cancelled = true;

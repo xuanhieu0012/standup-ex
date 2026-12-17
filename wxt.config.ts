@@ -31,5 +31,14 @@ export default defineConfig({
     action: {
       default_title: 'Open Standup AI',
     },
+    // Pressing the shortcut on the Meet tab counts as calling Standup AI
+    // there, like clicking its icon, which Chrome requires before recording
+    // a tab. It also opens the side panel.
+    commands: {
+      'open-on-this-tab': {
+        suggested_key: { default: 'Alt+Shift+S' },
+        description: 'Open Standup AI on this tab (lets it record the tab)',
+      },
+    },
   },
 });

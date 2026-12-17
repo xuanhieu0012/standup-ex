@@ -15,6 +15,7 @@
  */
 
 import type { TranscriptSegment } from '@/shared/transcript';
+import { mergeCaptionText } from '@/shared/caption-text';
 
 export const CAPTION_SELECTORS = {
   /** Captions container, most specific first. */
@@ -146,36 +147,7 @@ export function findCaptionsRegion(root: ParentNode): Element | null {
   return null;
 }
 
-function longestCommonPrefix(a: string, b: string): number {
-  let i = 0;
-  while (i < a.length && i < b.length && a[i] === b[i]) i++;
-  return i;
-}
-
-const MIN_OVERLAP = 12;
-
-/**
- * Combines what a caption block said before with what it says now.
- *
- * - Grown or corrected text (shares a substantial prefix): take the new text.
- * - Meet dropped old lines from the start of a long turn: the new text begins
- *   with the end of the old text, so append only the new part.
- * - Anything else: the new text continues the turn, so append it.
- */
-export function mergeCaptionText(previous: string, next: string): string {
-  if (previous === '') return next;
-  if (next === '' || previous.includes(next)) return previous;
-
-  const shorter = Math.min(previous.length, next.length);
-  if (longestCommonPrefix(previous, next) >= Math.max(1, Math.floor(shorter / 2))) {
-    return next;
-  }
-
-  for (let k = Math.min(previous.length, next.length); k >= MIN_OVERLAP; k--) {
-    if (previous.endsWith(next.slice(0, k))) return previous + next.slice(k);
-  }
-  return `${previous} ${next}`;
-}
+export { mergeCaptionText };
 
 /**
  * Follows caption blocks across DOM updates and turns them into transcript
