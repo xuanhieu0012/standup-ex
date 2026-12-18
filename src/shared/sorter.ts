@@ -10,6 +10,7 @@
  *    Yesterday). Before any cue, pieces are Unsorted.
  */
 
+import { isVoiceLabel } from './attribution';
 import type { MemberUpdate, StandupNotes } from './notes';
 import type { TranscriptSegment } from './transcript';
 
@@ -219,8 +220,9 @@ export function sortTranscript(
   for (const segment of segments) {
     // A line flagged as maybe someone else's (and not checked since) goes
     // in its own group, so it isn't filed under the wrong person.
+    // Lines grouped by voice keep their "Voice 1" group until named.
     const speaker =
-      segment.uncertain === true
+      segment.uncertain === true && !isVoiceLabel(segment.speaker)
         ? UNSURE_SPEAKER
         : segment.speaker === SELF_LABEL && name !== ''
           ? name

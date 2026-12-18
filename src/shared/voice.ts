@@ -297,3 +297,64 @@ export function checkVoices(
   }
   return flags.sort((x, y) => x.index - y.index);
 }
+
+export interface VoiceGroupOptions {
+  /** Two groups are joined while they are at least this alike (mean cosine). */
+  minSimilarity: number;
+  /** Never more groups than this (the number of other people in the call). */
+  maxGroups: number;
+}
+
+export const DEFAULT_GROUP_OPTIONS: VoiceGroupOptions = { minSimilarity: 0.2, maxGroups: 8 };
+
+/**
+ * Sorts turns nobody could name into voices: turns that sound alike get the
+ * same group number (0, 1, … in order of first appearance). Turns too short
+ * to judge get null. Average-linkage clustering on the standardised features.
+ */
+export function groupVoices(
+  turns: readonly Pick<VoiceTurn, 'start' | 'end' | 'features'>[],
+  options: VoiceGroupOptions = DEFAULT_GROUP_OPTIONS,
+): (number | null)[] {
+  const judged = turns
+    .map((turn, index) => ({ features: turn.features, index }))
+    .filter((t): t is { features: number[]; index: number } => t.features !== null);
+  const result: (number | null)[] = turns.map(() => null);
+  if (judged.length === 0) return result;
+  if (judged.length === 1) {
+    result[judged[0]?.index ?? 0] = 0;
+    return result;
+  }
+
+  const z = standardise(judged.map((t) => t.features));
+  const sim = z.map((a) => z.map((b) => cosine(a, b)));
+  let groups = judged.map((_, i) => [i]);
+  const maxGroups = Math.max(1, options.maxGroups);
+  while (groups.length > 1) {
+    let best = -Infinity;
+    let pair: [number, number] = [0, 1];
+    for (let a = 0; a < groups.length; a += 1) {
+      for (let b = a + 1; b < groups.length; b += 1) {
+        const s = meanSimilarity(sim, groups[a] ?? [], groups[b] ?? [], false) ?? -Infinity;
+        if (s > best) {
+          best = s;
+          pair = [a, b];
+        }
+      }
+    }
+    if (best < options.minSimilarity && groups.length <= maxGroups) break;
+    const [a, b] = pair;
+    groups[a] = [...(groups[a] ?? []), ...(groups[b] ?? [])];
+    groups = groups.filter((_, k) => k !== b);
+  }
+
+  groups
+    .sort((x, y) => Math.min(...x) - Math.min(...y))
+    .forEach((group, number) => {
+      for (const m of group) {
+        const index = judged[m]?.index;
+        if (index !== undefined) result[index] = number;
+      }
+    });
+  return result;
+}

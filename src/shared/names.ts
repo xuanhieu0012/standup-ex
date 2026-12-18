@@ -13,3 +13,14 @@ export function undoubleName(name: string): string {
   }
   return trimmed;
 }
+
+/**
+ * Whether a name shown in Meet is the user's own, as set in Settings ("Hieu"
+ * matches "Hieu Nguyen"). Meet doesn't always mark your own tile.
+ */
+export function isOwnName(shown: string, userName: string): boolean {
+  const a = undoubleName(shown).toLowerCase();
+  const b = userName.replace(/\s+/g, ' ').trim().toLowerCase();
+  if (b === '' || a === '') return false;
+  return a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
+}

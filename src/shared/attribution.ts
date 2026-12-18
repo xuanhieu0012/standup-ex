@@ -15,7 +15,7 @@
 
 import type { SpeakerInterval } from './timeline';
 import type { TranscriptSegment } from './transcript';
-import { checkVoices } from './voice';
+import { checkVoices, groupVoices } from './voice';
 
 export interface TimedWord {
   text: string;
@@ -38,6 +38,37 @@ export interface Turn {
 }
 
 export const UNKNOWN_SPEAKER = 'Unknown speaker';
+
+/** Name given to lines nobody could name, grouped by how they sound. */
+export function voiceLabel(index: number): string {
+  return `Voice ${String(index + 1)}`;
+}
+
+export function isVoiceLabel(name: string): boolean {
+  return /^Voice \d+$/.test(name);
+}
+
+/**
+ * People whose speaking highlight was on for most of the call. Nobody talks
+ * for 70% of a meeting, so when two or more people look like that, the page
+ * element being read isn't the speaking highlight (it is on all the time).
+ */
+export function stuckIndicators(intervals: readonly SpeakerInterval[], maxShare = 0.7, minSpanMs = 60_000): string[] {
+  const indicator = intervals.filter((i) => i.source === 'indicator');
+  if (indicator.length === 0) return [];
+  const span = Math.max(...indicator.map((i) => i.end)) - Math.min(...indicator.map((i) => i.start));
+  if (span < minSpanMs) return [];
+  const time = new Map<string, number>();
+  for (const i of indicator) time.set(i.speaker, (time.get(i.speaker) ?? 0) + (i.end - i.start));
+  if (time.size < 2) return [];
+  return [...time].filter(([, ms]) => ms / span > maxShare).map(([speaker]) => speaker);
+}
+
+/** The timeline without highlights that were stuck on (see stuckIndicators). */
+export function dropStuckIndicators(intervals: readonly SpeakerInterval[]): SpeakerInterval[] {
+  const stuck = new Set(stuckIndicators(intervals));
+  return intervals.filter((i) => !(i.source === 'indicator' && stuck.has(i.speaker)));
+}
 
 export interface AttributionOptions {
   /** How late Meet's markers are compared with the audio, per source. */
@@ -311,6 +342,32 @@ export function flagVoiceMismatches(
   return result;
 }
 
+/**
+ * Turns nobody could name are grouped by voice and called "Voice 1",
+ * "Voice 2", …, so naming one line can name every line in that voice.
+ */
+export function groupUnknownVoices(
+  turns: readonly Turn[],
+  voiceOf: (start: number, end: number) => number[] | null,
+  maxGroups: number,
+): Turn[] {
+  const unknown = turns
+    .map((turn, index) => ({ turn, index }))
+    .filter(({ turn }) => turn.source === 'tab' && turn.speaker === UNKNOWN_SPEAKER);
+  const groups = groupVoices(
+    unknown.map(({ turn }) => ({ start: turn.start, end: turn.end, features: voiceOf(turn.start, turn.end) })),
+    { minSimilarity: 0.2, maxGroups },
+  );
+  const result = [...turns];
+  unknown.forEach(({ turn, index }, k) => {
+    const group = groups[k];
+    if (group === null || group === undefined) return;
+    const label = voiceLabel(group);
+    result[index] = { ...turn, speaker: label, uncertain: true, voiceGroup: label };
+  });
+  return result;
+}
+
 /** Combines both recordings into one transcript, in speaking order. */
 export function buildTranscript(input: {
   tabWords: readonly TimedWord[];
@@ -321,10 +378,15 @@ export function buildTranscript(input: {
   options?: AttributionOptions;
   /** Voice features of the meeting audio between two epoch-ms times. */
   voiceOf?: (start: number, end: number) => number[] | null;
+  /** How many other people were in the call: the most voices to find. */
+  otherPeople?: number;
 }): TranscriptSegment[] {
   const options = input.options ?? DEFAULT_OPTIONS;
-  const attributed = attributeTabWords(input.tabWords, input.intervals, options);
-  const tab = input.voiceOf ? flagVoiceMismatches(attributed, input.voiceOf) : attributed;
+  const attributed = attributeTabWords(input.tabWords, dropStuckIndicators(input.intervals), options);
+  const checked = input.voiceOf ? flagVoiceMismatches(attributed, input.voiceOf) : attributed;
+  const tab = input.voiceOf
+    ? groupUnknownVoices(checked, input.voiceOf, input.otherPeople !== undefined && input.otherPeople > 0 ? Math.max(2, input.otherPeople) : 8)
+    : checked;
   const mic = removeEcho(attributeMicWords(input.micWords, input.selfName, options), input.tabWords);
   return [...tab, ...mic]
     .filter((t) => t.text !== '')

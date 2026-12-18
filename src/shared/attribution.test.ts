@@ -3,7 +3,9 @@ import {
   attributeMicWords,
   attributeTabWords,
   buildTranscript,
+  dropStuckIndicators,
   guessSpeaker,
+  stuckIndicators,
   removeEcho,
   UNKNOWN_SPEAKER,
   type TimedWord,
@@ -202,5 +204,70 @@ describe('voice check', () => {
       voiceOf: (start) => voiceLike(start % 20_000 === 0 ? 0 : 1, start),
     });
     expect(segments.some((s) => s.uncertain === true || s.voiceGroup !== undefined)).toBe(false);
+  });
+});
+
+describe('stuck speaking highlight', () => {
+  it('spots highlights that were on for the whole call', () => {
+    const intervals = [ind('Ana', 0, 300_000), ind('Ben', 0, 300_000), ind('Cy', 10_000, 20_000)];
+    expect(stuckIndicators(intervals)).toEqual(['Ana', 'Ben']);
+    expect(dropStuckIndicators(intervals)).toEqual([ind('Cy', 10_000, 20_000)]);
+  });
+
+  it('leaves a normal call, a short one and a one-to-one call alone', () => {
+    expect(stuckIndicators([ind('Ana', 0, 60_000), ind('Ben', 60_000, 120_000)])).toEqual([]);
+    expect(stuckIndicators([ind('Ana', 0, 30_000), ind('Ben', 0, 30_000)])).toEqual([]);
+    expect(stuckIndicators([ind('Ana', 0, 300_000)])).toEqual([]);
+  });
+
+  it('keeps captions labels even when the highlight is stuck', () => {
+    const intervals = [ind('Ana', 0, 300_000), ind('Ben', 0, 300_000), cap('Ana', 0, 300_000)];
+    expect(dropStuckIndicators(intervals)).toEqual([cap('Ana', 0, 300_000)]);
+  });
+});
+
+describe('grouping unnamed lines by voice', () => {
+  const words = (n: number, start: number) => say(Array.from({ length: n }, (_, i) => `w${String(i)}`).join(' '), start, 1000);
+  const voiceLike = (voice: number, seed: number) =>
+    Array.from({ length: 24 }, (_, i) => Math.cos((i + 1) * (voice + 1) * 0.9) + 0.05 * Math.sin(seed * 7 + i * 3));
+
+  it('names turns "Voice 1", "Voice 2"… when the highlight was stuck on everyone', () => {
+    const starts = [0, 12_000, 24_000, 36_000, 48_000, 60_000];
+    const tabWords = starts.flatMap((start) => words(10, start));
+    // The "speaking" element was on every tile for the whole call.
+    const intervals = [ind('Ana', 0, 80_000), ind('Ben', 0, 80_000), ind('Cy', 0, 80_000)];
+    const voiceAt: Record<number, number> = { 0: 0, 12_000: 0, 24_000: 1, 36_000: 1, 48_000: 2, 60_000: 0 };
+    const segments = buildTranscript({
+      tabWords,
+      micWords: [],
+      intervals,
+      selfName: 'Sam',
+      idPrefix: 's',
+      otherPeople: 3,
+      voiceOf: (start) => {
+        const v = voiceAt[start];
+        return v === undefined ? null : voiceLike(v, start);
+      },
+    });
+    expect(segments.map((s) => [s.speaker, s.uncertain, s.voiceGroup])).toEqual([
+      ['Voice 1', true, 'Voice 1'],
+      ['Voice 1', true, 'Voice 1'],
+      ['Voice 2', true, 'Voice 2'],
+      ['Voice 2', true, 'Voice 2'],
+      ['Voice 3', true, 'Voice 3'],
+      ['Voice 1', true, 'Voice 1'],
+    ]);
+  });
+
+  it('leaves a turn too short to judge as unknown', () => {
+    const segments = buildTranscript({
+      tabWords: words(5, 0),
+      micWords: [],
+      intervals: [],
+      selfName: 'Sam',
+      idPrefix: 's',
+      voiceOf: () => null,
+    });
+    expect(segments.map((s) => s.speaker)).toEqual([UNKNOWN_SPEAKER]);
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CaptureSession } from '@/shared/session';
 import { saveSession, updateSession } from '@/shared/storage';
 import { SELF_LABEL } from '@/shared/sorter';
-import { UNKNOWN_SPEAKER } from '@/shared/attribution';
+import { isVoiceLabel, UNKNOWN_SPEAKER } from '@/shared/attribution';
 import {
   parseEditableText,
   transcriptToEditableText,
@@ -117,18 +117,22 @@ function SpeakerPicker({
         ))}
         <option value={SOMEONE_ELSE}>Someone else…</option>
       </select>
-      <button
-        type="button"
-        className="button--small"
-        onClick={() => {
-          choose(segment.speaker);
-        }}
-      >
-        Looks right
-      </button>
+      {!isVoiceLabel(segment.speaker) && (
+        <button
+          type="button"
+          className="button--small"
+          onClick={() => {
+            choose(segment.speaker);
+          }}
+        >
+          Looks right
+        </button>
+      )}
       {segment.voiceGroup !== undefined && (
         <span className="muted voice-hint">
-          The voice differs from other “{label(segment.speaker)}” lines.
+          {isVoiceLabel(segment.speaker)
+            ? `Meet didn't show who was talking. Lines that sound alike are grouped as “${segment.speaker}”: pick who it is.`
+            : `The voice differs from other “${label(segment.speaker)}” lines.`}
           {sameVoice.length > 1 && (
             <label>
               <input

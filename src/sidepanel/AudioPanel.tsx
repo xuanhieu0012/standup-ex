@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AudioStore, openAudioDb, type AudioTrack } from '@/shared/audio-store';
+import { stuckIndicators } from '@/shared/attribution';
 import type { CaptureSession, Settings } from '@/shared/session';
 import { saveSettings, updateSession } from '@/shared/storage';
 import { WhisperClient } from '@/transcribe/client';
@@ -116,6 +117,7 @@ export function AudioPanel({
   const hasAudio = urls.tab !== undefined || urls.mic !== undefined;
   const transcribed = session.segments.length > 0;
   const uncertain = session.segments.filter((s) => s.uncertain === true).length;
+  const highlightStuck = !session.captionsDetected && stuckIndicators(session.activity).length > 0;
 
   async function transcribe() {
     setError(null);
@@ -217,7 +219,16 @@ export function AudioPanel({
               never leaves your computer.
             </p>
           )}
-          {!progress && uncertain > 0 && (
+          {!progress && highlightStuck && (
+            <p className="callout callout--warn" role="status">
+              Meet's speaking highlight couldn't be read in this call, so it
+              can't say who talked. Lines are grouped by voice instead
+              (“Voice 1”, “Voice 2”…): name one line in each voice and the rest
+              follow. Next time, turn on captions (CC) in Meet while you
+              record; their names are used.
+            </p>
+          )}
+          {!progress && !highlightStuck && uncertain > 0 && (
             <p className="callout callout--warn" role="status">
               {String(uncertain)} turn{uncertain === 1 ? '' : 's'} may have the
               wrong name. Check the highlighted lines in the transcript.

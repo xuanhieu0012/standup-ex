@@ -140,4 +140,18 @@ describe('sortTranscript', () => {
       [UNSURE_SPEAKER, ['Yesterday I did the compose file.']],
     ]);
   });
+
+  it('keeps lines grouped by voice under that voice until they are named', () => {
+    const notes = sortTranscript(
+      [
+        { ...seg('Voice 1', 'Yesterday I did the compose file.'), uncertain: true, voiceGroup: 'Voice 1' },
+        { ...seg('Voice 2', 'Today I will fix search.'), uncertain: true, voiceGroup: 'Voice 2' },
+      ],
+      '',
+    );
+    expect(notes.members.map((m) => [m.name, m.yesterday, m.today])).toEqual([
+      ['Voice 1', ['Yesterday I did the compose file.'], []],
+      ['Voice 2', [], ['Today I will fix search.']],
+    ]);
+  });
 });

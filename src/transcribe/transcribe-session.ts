@@ -5,6 +5,7 @@ import { SELF_LABEL } from '@/shared/sorter';
 import { findSpeechRegions, planChunks } from '@/shared/speech';
 import type { TranscriptSegment } from '@/shared/transcript';
 import { voiceFeatures } from '@/shared/voice';
+import { isOwnName, undoubleName } from '@/shared/names';
 import { buildWhisperPrompt, normalizeTickets, type Vocabulary } from '@/shared/vocabulary';
 import type { TranscribeProgress } from './client';
 import { isSilent, SAMPLE_RATE } from './decode';
@@ -96,7 +97,13 @@ export async function transcribeSession(
   const segments = buildTranscript({
     tabWords: tab.words,
     micWords: mic.words,
-    intervals: session.activity,
+    // Your own tile is left out: your voice comes from the microphone.
+    intervals: session.activity
+      .map((i) => ({ ...i, speaker: undoubleName(i.speaker) }))
+      .filter((i) => !isOwnName(i.speaker, vocabulary.userName)),
+    otherPeople: new Set(
+      session.participants.map(undoubleName).filter((n) => !isOwnName(n, vocabulary.userName)),
+    ).size,
     selfName: SELF_LABEL,
     idPrefix: `${session.id}-audio`,
     ...(tabSamples

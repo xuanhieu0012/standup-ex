@@ -62,14 +62,23 @@ export function readParticipants(doc: ParentNode): string[] {
   return [...names];
 }
 
-/** Names of the other participants Meet currently marks as speaking. */
+/**
+ * Names of the other participants Meet currently marks as speaking.
+ *
+ * Each speaking selector is checked on its own. One that matches most of the
+ * other people's tiles at once (two or more, and over half) is something
+ * every tile has, not the speaking highlight, so it is ignored for that
+ * reading.
+ */
 export function readActiveSpeakers(doc: ParentNode): string[] {
+  const all = tiles(doc)
+    .map((tile) => ({ tile, name: tileName(tile) }))
+    .filter((t): t is { tile: Element; name: string } => t.name !== null && !isSelf(t.tile, t.name));
   const speaking = new Set<string>();
-  const speakingSelector = SPEAKER_SELECTORS.speaking.join(',');
-  for (const tile of tiles(doc)) {
-    if (!tile.querySelector(speakingSelector) && !tile.matches(speakingSelector)) continue;
-    const name = tileName(tile);
-    if (name && !isSelf(tile, name)) speaking.add(name);
+  for (const selector of SPEAKER_SELECTORS.speaking) {
+    const marked = all.filter(({ tile }) => tile.matches(selector) || tile.querySelector(selector) !== null);
+    if (marked.length >= 2 && marked.length * 2 > all.length) continue;
+    for (const { name } of marked) speaking.add(name);
   }
   return [...speaking];
 }

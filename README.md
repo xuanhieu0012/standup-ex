@@ -91,6 +91,14 @@ stuck repeating one word. If that happens with the **Words to expect** list,
 that piece is transcribed again without it. Lines flagged as maybe someone
 else's are listed under **Not sure who said this** until you pick a name.
 
+**Best names: turn on captions.** Names come from Meet's captions (CC)
+when they're on, and from the speaking highlight around each tile otherwise.
+Meet's page changes often, so if the highlight can't be read (it looks "on"
+for everyone), lines nobody could name are grouped by how they sound:
+**Voice 1**, **Voice 2**… Pick a name for one line in a voice and the rest of
+that voice follows. Set **Your name** in Settings so your own tile is never
+counted as someone else.
+
 **Names wrong?** After transcribing, **Download the speaker timeline** saves
 who Meet marked as speaking and when, plus each line's name, with no audio or
 words. It shows where the highlight went wrong.

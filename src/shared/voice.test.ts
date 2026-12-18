@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkVoices, fft, voiceFeatures, type VoiceTurn } from './voice';
+import { checkVoices, fft, groupVoices, voiceFeatures, type VoiceTurn } from './voice';
 
 const RATE = 16_000;
 
@@ -132,5 +132,37 @@ describe('checkVoices', () => {
       turn('Mike', middle(5), 20),
     ];
     expect(checkVoices(turns)).toEqual([]);
+  });
+});
+
+describe('groupVoices', () => {
+  const voiceLike = (voice: number, seed: number) =>
+    Array.from({ length: 24 }, (_, i) => Math.cos((i + 1) * (voice + 1) * 0.9) + 0.05 * Math.sin(seed * 7 + i * 3));
+  const turn = (voice: number | null, seed: number) => ({
+    start: seed * 1000,
+    end: seed * 1000 + 900,
+    features: voice === null ? null : voiceLike(voice, seed),
+  });
+
+  it('numbers voices in the order they are first heard', () => {
+    const turns = [turn(2, 1), turn(2, 2), turn(0, 3), turn(null, 4), turn(1, 5), turn(0, 6), turn(2, 7)];
+    expect(groupVoices(turns)).toEqual([0, 0, 1, null, 2, 1, 0]);
+  });
+
+  it('never finds more voices than people in the call', () => {
+    const turns = [turn(0, 1), turn(1, 2), turn(2, 3), turn(3, 4)];
+    const groups = groupVoices(turns, { minSimilarity: 0.2, maxGroups: 2 });
+    expect(new Set(groups).size).toBe(2);
+  });
+
+  it('works on real-sounding voices', () => {
+    const a1 = voice(4, 110, 0.5, 1);
+    const b1 = voice(4, 230, 0.85, 2);
+    const a2 = voice(4, 112, 0.5, 3);
+    const b2 = voice(4, 225, 0.85, 4);
+    const groups = groupVoices(
+      [a1, b1, a2, b2].map((samples, i) => ({ start: i, end: i + 1, features: voiceFeatures(samples, RATE) })),
+    );
+    expect(groups).toEqual([0, 1, 0, 1]);
   });
 });
