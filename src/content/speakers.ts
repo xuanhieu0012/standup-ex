@@ -6,6 +6,8 @@
  * here analyses video: it only reads the page's elements.
  */
 
+import { undoubleName } from '@/shared/names';
+
 export const SPEAKER_SELECTORS = {
   /** One element per participant tile. */
   tile: ['[data-participant-id]', '[data-requested-participant-id]'],
@@ -41,9 +43,7 @@ function tiles(doc: ParentNode): Element[] {
 
 function tileName(tile: Element): string | null {
   const el = first(tile, SPEAKER_SELECTORS.name);
-  const raw = (el?.getAttribute('data-self-name') ?? el?.textContent ?? '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const raw = undoubleName(el?.getAttribute('data-self-name') ?? el?.textContent ?? '');
   if (raw === '' || raw.length > MAX_NAME_LENGTH) return null;
   return raw;
 }

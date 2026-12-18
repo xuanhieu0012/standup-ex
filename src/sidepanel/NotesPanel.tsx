@@ -50,8 +50,11 @@ export function NotesPanel({
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
 
   const notes = useMemo(
-    () => (session ? sortTranscript(session.segments, settings.userName) : null),
-    [session, settings.userName],
+    () =>
+      session
+        ? sortTranscript(session.segments, settings.userName, [...session.participants, ...settings.teamMembers])
+        : null,
+    [session, settings.userName, settings.teamMembers],
   );
 
   if (!session || !notes || notes.members.length === 0) {

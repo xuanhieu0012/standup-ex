@@ -9,6 +9,7 @@ import { buildWhisperPrompt, normalizeTickets, type Vocabulary } from '@/shared/
 import type { TranscribeProgress } from './client';
 import { isSilent, SAMPLE_RATE } from './decode';
 import type { WhisperChunk, WhisperModelId } from './models';
+import { dropLoops, loopedWordCount } from './loops';
 import { chunksToWords } from './words';
 
 export interface TranscribeDeps {
@@ -61,16 +62,28 @@ export async function transcribeSession(
     const pieces = planChunks(findSpeechRegions(samples, SAMPLE_RATE), samples, SAMPLE_RATE);
     const words: TimedWord[] = [];
     for (const [index, piece] of pieces.entries()) {
-      // slice() copies: the samples are handed over to the worker.
-      const chunks = await deps.transcribe(
-        samples.slice(piece.start, piece.end),
-        model,
-        (progress) => {
-          onProgress({ ...progress, track, part: index + 1, parts: pieces.length });
-        },
-        prompt,
-      );
-      words.push(...chunksToWords(chunks, audio.startedAt + (piece.start / SAMPLE_RATE) * 1000));
+      const offset = audio.startedAt + (piece.start / SAMPLE_RATE) * 1000;
+      const run = async (withPrompt: string) =>
+        chunksToWords(
+          // slice() copies: the samples are handed over to the worker.
+          await deps.transcribe(
+            samples.slice(piece.start, piece.end),
+            model,
+            (progress) => {
+              onProgress({ ...progress, track, part: index + 1, parts: pieces.length });
+            },
+            withPrompt,
+          ),
+          offset,
+        );
+      let pieceWords = await run(prompt);
+      // Whisper got stuck repeating itself: the prompt can cause that, so
+      // try once without it and keep whichever repeats less.
+      if (prompt !== '' && loopedWordCount(pieceWords) > 0) {
+        const plain = await run('');
+        if (loopedWordCount(plain) < loopedWordCount(pieceWords)) pieceWords = plain;
+      }
+      words.push(...dropLoops(pieceWords));
     }
     return { samples, words };
   };

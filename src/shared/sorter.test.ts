@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sortTranscript, splitIntoPieces } from './sorter';
+import { sortTranscript, splitIntoPieces, UNSURE_SPEAKER } from './sorter';
 
 let n = 0;
 const seg = (speaker: string, text: string) => ({ id: String(n), speaker, text, startedAt: n++ });
@@ -104,5 +104,40 @@ describe('sortTranscript', () => {
 
   it('skips empty segments and returns nothing for an empty transcript', () => {
     expect(sortTranscript([seg('Ana', '  ')], '').members).toEqual([]);
+  });
+
+  it('leaves out chatter, roll calls and speech-to-text glitches', () => {
+    const notes = sortTranscript(
+      [
+        seg('Mark Todd', 'Good morning. Today I review the pricing work. Thank you. Mike. Robert?'),
+        seg('Mike Medford', `Yesterday I merged the chart PRs. ${'P -P '.repeat(12)}Hahaha. The next one.`),
+        seg('Mike Medford', 'Today I look at ticket 6484.'),
+      ],
+      '',
+    );
+    expect(notes.members).toEqual([
+      { name: 'Mark Todd', yesterday: [], today: ['Today I review the pricing work.'], blockers: [], unsorted: [] },
+      {
+        name: 'Mike Medford',
+        yesterday: ['Yesterday I merged the chart PRs.'],
+        today: ['Today I look at ticket 6484.'],
+        blockers: [],
+        unsorted: [],
+      },
+    ]);
+  });
+
+  it('keeps lines that may be someone else\'s apart, at the end', () => {
+    const notes = sortTranscript(
+      [
+        { ...seg('Mike', 'Yesterday I did the compose file.'), uncertain: true },
+        seg('Ana', 'Yesterday I fixed search.'),
+      ],
+      '',
+    );
+    expect(notes.members.map((m) => [m.name, m.yesterday])).toEqual([
+      ['Ana', ['Yesterday I fixed search.']],
+      [UNSURE_SPEAKER, ['Yesterday I did the compose file.']],
+    ]);
   });
 });

@@ -85,6 +85,12 @@ Captions mode is the default. If you'd rather not depend on captions, pick
 - **Ticket prefixes**: such as `INT`. Spoken ids like "I and T 64 80" are
   rewritten as `INT-6480`.
 
+**Cleaning up.** The notes leave out chatter ("Good morning.", "Thank you.",
+a name called out to hand over), and drop stretches where speech-to-text got
+stuck repeating one word. If that happens with the **Words to expect** list,
+that piece is transcribed again without it. Lines flagged as maybe someone
+else's are listed under **Not sure who said this** until you pick a name.
+
 **Names wrong?** After transcribing, **Download the speaker timeline** saves
 who Meet marked as speaking and when, plus each line's name, with no audio or
 words. It shows where the highlight went wrong.

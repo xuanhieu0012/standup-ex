@@ -16,6 +16,7 @@
 
 import type { TranscriptSegment } from '@/shared/transcript';
 import { mergeCaptionText } from '@/shared/caption-text';
+import { undoubleName } from '@/shared/names';
 
 export const CAPTION_SELECTORS = {
   /** Captions container, most specific first. */
@@ -92,7 +93,7 @@ function readKnownBlocks(region: Element): CaptionBlock[] {
     if (!block || block === region || seen.has(block)) continue;
     seen.add(block);
 
-    const speaker = normalise(speakerEl.textContent);
+    const speaker = undoubleName(normalise(speakerEl.textContent));
     const text = normalise(
       [...block.querySelectorAll(textSelector)]
         .map((el) => el.textContent)
@@ -118,7 +119,7 @@ function readStructuralBlocks(region: Element): CaptionBlock[] {
     const leaves = textLeaves(child);
     const [first, ...rest] = leaves;
     if (!first || rest.length === 0) continue;
-    const speaker = ownText(first);
+    const speaker = undoubleName(ownText(first));
     if (speaker.length > MAX_SPEAKER_LENGTH) continue;
     const text = normalise(rest.map(ownText).join(' '));
     blocks.push({ element: child, speaker, text });

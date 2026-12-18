@@ -102,4 +102,18 @@ describe('transcribeSession', () => {
     );
     expect(transcribe).not.toHaveBeenCalled();
   });
+
+  it('tries again without the word list when Whisper repeats itself', async () => {
+    const stuck = Array.from({ length: 30 }, (_, i) => word('I.', 0.2 + i * 0.01, 0.21 + i * 0.01));
+    const { deps, pieces } = setup([
+      stuck,
+      [word('Shipped', 0.2, 0.5), word('login.', 0.5, 0.8)],
+      [word('Fixed', 0.2, 0.5), word('tests.', 0.5, 0.8)],
+      [word('Reviewing', 0.2, 0.5), word('PRs.', 0.5, 0.8)],
+    ]);
+    const vocabulary = { userName: 'Hieu', teamMembers: [], vocabulary: [], ticketPrefixes: [] };
+    const segments = await transcribeSession(session, 'Xenova/whisper-tiny.en', deps, () => undefined, vocabulary);
+    expect(pieces.map((p) => p.prompt !== '')).toEqual([true, false, true, true]);
+    expect(segments.map((s) => s.text)).toEqual(['Shipped login.', 'Fixed tests.', 'Reviewing PRs.']);
+  });
 });

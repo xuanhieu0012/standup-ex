@@ -9,18 +9,24 @@ import {
 } from '@/shared/session';
 import { loadSession, loadSettings, watchStorageKey } from '@/shared/storage';
 import { collapseRepeats } from '@/shared/caption-text';
+import { undoubleName } from '@/shared/names';
 
 /**
- * Captions stored by older versions can repeat one sentence many times
- * (see collapseRepeats); show and use them cleaned up.
+ * Older versions could store a name twice over ("Mark ToddMark Todd") and,
+ * in captions mode, one sentence repeated many times (see collapseRepeats).
+ * Show and use such sessions cleaned up.
  */
-export function cleanCaptions(session: CaptureSession | null): CaptureSession | null {
-  if (session?.mode !== 'captions') return session;
+export function cleanSession(session: CaptureSession | null): CaptureSession | null {
+  if (!session) return session;
+  const captions = session.mode === 'captions';
   return {
     ...session,
+    participants: [...new Set(session.participants.map(undoubleName))],
+    activity: session.activity.map((a) => ({ ...a, speaker: undoubleName(a.speaker) })),
     segments: session.segments.map((s) => {
-      const text = collapseRepeats(s.text);
-      return text === s.text ? s : { ...s, text };
+      const speaker = undoubleName(s.speaker);
+      const text = captions ? collapseRepeats(s.text) : s.text;
+      return text === s.text && speaker === s.speaker ? s : { ...s, speaker, text };
     }),
   };
 }
@@ -36,10 +42,10 @@ export function useSession(): Loadable<CaptureSession | null> {
     let cancelled = false;
     const unwatch = watchStorageKey(STORAGE_KEYS.session, (value) => {
       const parsed = CaptureSessionSchema.safeParse(value);
-      setState({ loaded: true, value: parsed.success ? cleanCaptions(parsed.data) : null });
+      setState({ loaded: true, value: parsed.success ? cleanSession(parsed.data) : null });
     });
     void loadSession().then((value) => {
-      if (!cancelled) setState((s) => (s.loaded ? s : { loaded: true, value: cleanCaptions(value) }));
+      if (!cancelled) setState((s) => (s.loaded ? s : { loaded: true, value: cleanSession(value) }));
     });
     return () => {
       cancelled = true;

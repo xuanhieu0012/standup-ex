@@ -46,6 +46,45 @@ const NO_BLOCKERS =
 const FILLER = /\b(?:um+|uh+|erm|hmm+)\b[,.]?\s*/gi;
 const LEADING_JOINERS = /^(?:(?:and|so|then|also|but|okay|ok|well|yeah|right)\b[,\s]*)+/i;
 
+/**
+ * Words that carry no update on their own: a piece made only of these is
+ * chatter ("Thank you.", "Good morning.", "The next one.", "Hahaha.").
+ */
+const CHATTER_WORDS = new Set(
+  (
+    'a an the i i\'m im me my we you your it it\'s its that that\'s thats this is was be ' +
+    'and so then also but or okay ok yeah yes yep no nope well right sure cool great nice ' +
+    'oh ah um uh hmm huh ha haha hahaha lol hi hey hello morning good bye thanks thank ' +
+    'please sorry help next one all go ahead let see know don\'t dont think guess just ' +
+    'go on over to of for in up done'
+  ).split(' '),
+);
+
+/** Same phrase over and over (a speech-to-text glitch), e.g. "P -P -P -P". */
+function isRepetitive(words: readonly string[]): boolean {
+  return words.length >= 8 && new Set(words).size / words.length < 0.25;
+}
+
+/** A piece with nothing worth noting, or a name called out in a roll call. */
+function isChatter(piece: string, names: ReadonlySet<string>): boolean {
+  const words = piece
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^\p{L}\p{N}']+/gu, ''))
+    .filter((w) => w !== '');
+  if (words.length === 0) return true;
+  if (/\d/.test(piece)) return false;
+  if (isRepetitive(words)) return true;
+  if (words.every((w) => CHATTER_WORDS.has(w))) return true;
+  // One word on its own ("Robert?", "Wait.") is not an update.
+  if (words.length === 1) return true;
+  // "Mike." / "Robert?" when someone hands over to the next person.
+  return words.length <= 2 && words.every((w) => names.has(w) || CHATTER_WORDS.has(w));
+}
+
+/** Where lines go whose speaker the recording couldn't settle. */
+export const UNSURE_SPEAKER = 'Not sure who said this';
+
 /** Meet's caption label for the person running the extension (English UI). */
 export const SELF_LABEL = 'You';
 
@@ -139,7 +178,7 @@ function glueFragments(parts: readonly string[]): string[] {
   return glued;
 }
 
-function sortPieces(name: string, pieces: readonly string[]): MemberUpdate {
+function sortPieces(name: string, pieces: readonly string[], names: ReadonlySet<string>): MemberUpdate {
   const member: MemberUpdate = { name, yesterday: [], today: [], blockers: [], unsorted: [] };
   let current: Section | null = null;
   for (const piece of pieces) {
@@ -150,6 +189,7 @@ function sortPieces(name: string, pieces: readonly string[]): MemberUpdate {
       continue;
     }
     if (cue !== null) current = cue;
+    if (isChatter(piece, names)) continue;
     const item = cleanItem(piece);
     if (item === '') continue;
     if (current === null) member.unsorted.push(item);
@@ -166,12 +206,25 @@ function wordCount(items: readonly string[]): number {
 export function sortTranscript(
   segments: readonly TranscriptSegment[],
   userName: string,
+  /** Other people's names (participants, team), to spot a roll call. */
+  otherNames: readonly string[] = [],
 ): StandupNotes {
   const name = userName.trim();
+  const names = new Set<string>();
+  for (const full of [...segments.map((s) => s.speaker), ...otherNames, name]) {
+    for (const part of [full, ...full.split(/\s+/)]) names.add(part.toLowerCase());
+  }
+
   const said = new Map<string, string[]>();
   for (const segment of segments) {
+    // A line flagged as maybe someone else's (and not checked since) goes
+    // in its own group, so it isn't filed under the wrong person.
     const speaker =
-      segment.speaker === SELF_LABEL && name !== '' ? name : segment.speaker;
+      segment.uncertain === true
+        ? UNSURE_SPEAKER
+        : segment.speaker === SELF_LABEL && name !== ''
+          ? name
+          : segment.speaker;
     const text = segment.text.trim();
     if (text === '') continue;
     const parts = said.get(speaker) ?? [];
@@ -180,14 +233,16 @@ export function sortTranscript(
   }
 
   const members: MemberUpdate[] = [];
+  let unsure: MemberUpdate | null = null;
   for (const [speaker, parts] of said) {
     // Separate segments are separate thoughts: keep them apart.
-    const member = sortPieces(speaker, parts.flatMap(splitIntoPieces));
+    const member = sortPieces(speaker, parts.flatMap(splitIntoPieces), names);
     const sorted =
       member.yesterday.length + member.today.length + member.blockers.length;
     if (sorted > 0 || wordCount(member.unsorted) >= MIN_UNSORTED_WORDS) {
-      members.push(member);
+      if (speaker === UNSURE_SPEAKER) unsure = member;
+      else members.push(member);
     }
   }
-  return { members };
+  return { members: unsure ? [...members, unsure] : members };
 }
